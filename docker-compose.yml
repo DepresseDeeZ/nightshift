@@ -56,5 +56,14 @@ services:
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-jwt-secret-change-in-production-32chars}
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-dev-only-mfa-key-seed-change-in-production}
 
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    depends_on:
+      - api
+    ports:
+      - "3000:80"
+
 volumes:
   postgres_data:

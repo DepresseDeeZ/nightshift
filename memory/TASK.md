@@ -1,8 +1,11 @@
 # Current Task
 
-- **Current Phase:** Phase 1 Complete — Ready for Phase 2 upon user confirmation.
+- **Current Phase:** V1 Complete (Phases 1–7) — Verified & Pushed to GitHub.
 - **Completed:**
-  - Initialized `DepresseDeeZ/nightshift` on GitHub (`main`).
-  - Built Phase 1: Docker Compose (`postgres:16-alpine` + `api`), `nightshift_app` (`NOSUPERUSER`, `NOBYPASSRLS`) + `FORCE ROW LEVEL SECURITY` across all 6 tables, append-only `audit_logs` trigger, Argon2id + Fernet-encrypted TOTP MFA + recovery codes, rotating refresh sessions with reuse detection, RBAC, rate limiting, 3-client demo seed, and 11 passing pytest tests + ruff lint.
+  - Phase 1: PostgreSQL 16 RLS (`nightshift_app` `NOBYPASSRLS`), Argon2id + TOTP MFA, RBAC, append-only audit logs.
+  - Phase 2–3: OCSF v1.3.0 ingestion, 3-client 8-scenario simulator, correlation engine, Case Desk API, `SKIP LOCKED` job worker.
+  - Phase 4–5: Provider-neutral `LLMProvider` + zero-cost `MockLLMProvider`, read-only AI tools (`SET TRANSACTION READ ONLY`), strict evidence-ID validation, prompt-injection resistance, deterministic `PolicyEngine`, simulated actions & approvals API.
+  - Phase 6–7: German/English NIS2 & GDPR draft reports with statutory countdowns, Client Portal + MD monthly sign-off, Accuracy & MSP Overview metrics, 10-screen React + TypeScript UI (Dark & Light mode) in `web` container, `docs/SECURITY_REVIEW.md`, `docs/DEPLOYMENT.md`, `DESIGN.md`.
+  - Verification: 27/27 pytest tests passing, `ruff check app tests` clean, fresh `docker compose down -v && docker compose up -d --build` verified (`8/8` accuracy, `10` pending approvals), browser QA verified across desktop & mobile.
 - **Next:**
-  - Await user confirmation to push Phase 1 to `origin/main` and proceed to Phase 2 (OCSF ingestion, common schema, 3-client simulator).
+  - Phase 8 (real read-only Microsoft 365 / Entra ID / Defender connector) only when explicitly requested by user.

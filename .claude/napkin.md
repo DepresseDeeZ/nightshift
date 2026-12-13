@@ -11,6 +11,8 @@
    Do instead: Run migrations as table owner, and execute all application queries as `nightshift_app` (`NOBYPASSRLS`) with `FORCE ROW LEVEL SECURITY` and per-transaction `SET LOCAL`.
 2. **[2026-12-13] Explicit UUID casts in `SECURITY DEFINER` SQL calls & `.example` emails**
    Do instead: Use `CAST(:param AS uuid)` when passing UUID strings to PostgreSQL `SECURITY DEFINER` functions, and use `.example` (never `.test` or `.local`) in test/seed emails so `email-validator` accepts them.
+3. **[2026-12-13] Commit ingestion before opening read-only AI tool session**
+   Do instead: Ensure `db.commit()` completes after `run_simulator()` / ingestion before calling `investigate_case()`, because `read_only_client_session` opens an isolated transaction that only sees committed events.
 
 ## Shell & Command Reliability
 1. **[2026-12-13] Windows PowerShell 5.1 syntax & CLI paths**

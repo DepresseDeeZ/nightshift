@@ -166,6 +166,17 @@ def seed_demo_data() -> None:
                 actor_role="msp_admin",
                 ip_address="127.0.0.1",
             )
+            app_db.commit()
+
+            apply_rls_context(
+                app_db,
+                RLSContext(
+                    role="msp_admin",
+                    user_id=str(admin_id),
+                    client_id=None,
+                    msp_scope="all",
+                ),
+            )
             seen_cases = set()
             for r in runs:
                 cid = r["case_id"]

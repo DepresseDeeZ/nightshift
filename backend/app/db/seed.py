@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.security import encrypt_totp_secret, hash_password
 from app.db.models import Client, ClientActionPolicy, User
 from app.db.session import get_owner_engine
+from app.modules.simulator.service import ensure_scenarios_seeded
 
 DEMO_PASSWORD = "NightShift-Demo-2026!"
 DEMO_ADMIN_TOTP_SECRET = "JBSWY3DPEHPK3PXP"
@@ -136,6 +137,7 @@ def seed_demo_data() -> None:
                     )
                 )
 
+        ensure_scenarios_seeded(db)
         db.commit()
 
     print("=== NightShift Demo Seed Complete ===")

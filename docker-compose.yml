@@ -39,5 +39,22 @@ services:
     ports:
       - "8000:8000"
 
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_started
+    entrypoint: ["python", "-m", "app.worker"]
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://nightshift_app:nightshift_app_dev_only@postgres:5432/nightshift}
+      DATABASE_OWNER_URL: ${DATABASE_OWNER_URL:-postgresql+psycopg://nightshift_owner:nightshift_owner_dev_only@postgres:5432/nightshift}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-dev-only-jwt-secret-change-in-production-32chars}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-dev-only-mfa-key-seed-change-in-production}
+
 volumes:
   postgres_data:

@@ -56,11 +56,14 @@ def clean_db_and_rate_limiter(owner_engine: Engine) -> Generator[None, None, Non
         conn.execute(
             text(
                 "TRUNCATE TABLE "
+                "jobs, case_feedback, case_comments, case_events, simulator_runs, "
+                "cases, simulator_scenarios, security_events, "
                 "audit_logs, refresh_sessions, user_recovery_codes, "
                 "client_action_policies, users, clients "
                 "RESTART IDENTITY CASCADE"
             )
         )
+        conn.execute(text("ALTER SEQUENCE case_number_seq RESTART WITH 1"))
     yield
     rate_limiter.reset()
 

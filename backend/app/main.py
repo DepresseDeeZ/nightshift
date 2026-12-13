@@ -7,7 +7,10 @@ from app.core.deps import get_raw_db
 from app.core.rate_limit import rate_limit_api
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
+from app.modules.cases.router import router as cases_router
 from app.modules.clients.router import router as clients_router
+from app.modules.ingestion.router import router as ingestion_router
+from app.modules.simulator.router import router as simulator_router
 from app.modules.users.router import router as users_router
 
 # Validate settings on import (fails fast in production if dev secrets are left in place)
@@ -44,3 +47,6 @@ app.include_router(auth_router, prefix="/api/v1", dependencies=api_dependencies)
 app.include_router(clients_router, prefix="/api/v1", dependencies=api_dependencies)
 app.include_router(users_router, prefix="/api/v1", dependencies=api_dependencies)
 app.include_router(audit_router, prefix="/api/v1", dependencies=api_dependencies)
+app.include_router(ingestion_router, prefix="/api/v1", dependencies=api_dependencies)
+app.include_router(simulator_router, prefix="/api/v1", dependencies=api_dependencies)
+app.include_router(cases_router, prefix="/api/v1", dependencies=api_dependencies)

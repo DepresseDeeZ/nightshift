@@ -4,17 +4,33 @@ from typing import Literal
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_DEV_DEFAULT_DB_URL = (
+    "postgresql+psycopg://nightshift_app:nightshift_app_dev_only@postgres:5432/nightshift"
+)
+_DEV_DEFAULT_OWNER_URL = (
+    "postgresql+psycopg://nightshift_owner:nightshift_owner_dev_only@postgres:5432/nightshift"
+)
+
+
+def normalize_pg_url(url: str) -> str:
+    stripped = url.strip().strip('"').strip("'")
+    if stripped.startswith("postgres://"):
+        return "postgresql+psycopg://" + stripped[len("postgres://") :]
+    if stripped.startswith("postgresql://"):
+        return "postgresql+psycopg://" + stripped[len("postgresql://") :]
+    return stripped
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=(".env", ".env.local", "../.env", "../.env.local"),
+        extra="ignore",
+    )
 
     app_env: Literal["development", "test", "production"] = "development"
-    database_url: str = (
-        "postgresql+psycopg://nightshift_app:nightshift_app_dev_only@postgres:5432/nightshift"
-    )
-    database_owner_url: str = (
-        "postgresql+psycopg://nightshift_owner:nightshift_owner_dev_only@postgres:5432/nightshift"
-    )
+    database_url: str = _DEV_DEFAULT_DB_URL
+    database_owner_url: str = _DEV_DEFAULT_OWNER_URL
+    database_url_unpooled: str = ""
     database_test_url: str = (
         "postgresql+psycopg://nightshift_app:nightshift_app_dev_only@postgres:5432/nightshift_test"
     )
@@ -35,7 +51,20 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://localhost:5173,https://nightshift.umangraval.me"
 
     @model_validator(mode="after")
-    def validate_production_safety(self) -> "Settings":
+    def normalize_urls_and_validate_safety(self) -> "Settings":
+        self.database_url = normalize_pg_url(self.database_url)
+        self.database_owner_url = normalize_pg_url(self.database_owner_url)
+        self.database_test_url = normalize_pg_url(self.database_test_url)
+        self.database_test_owner_url = normalize_pg_url(self.database_test_owner_url)
+        if self.database_url_unpooled:
+            self.database_url_unpooled = normalize_pg_url(self.database_url_unpooled)
+            if self.database_owner_url == _DEV_DEFAULT_OWNER_URL:
+                self.database_owner_url = self.database_url_unpooled
+        elif self.database_owner_url == _DEV_DEFAULT_OWNER_URL and (
+            self.database_url != _DEV_DEFAULT_DB_URL
+        ):
+            self.database_owner_url = self.database_url
+
         if self.app_env == "production":
             if "dev-only" in self.jwt_secret_key or len(self.jwt_secret_key) < 32:
                 raise ValueError("Production JWT_SECRET_KEY must be strong and non-default")

@@ -310,6 +310,7 @@ export interface ConnectorSyncResult {
 const TOKEN_KEY = "nightshift_access_token";
 const REFRESH_KEY = "nightshift_refresh_token";
 const USER_KEY = "nightshift_user";
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
 
 export function getStoredTokens() {
   return {
@@ -343,7 +344,7 @@ export function getStoredUser(): UserProfile | null {
 async function tryRefresh(): Promise<string | null> {
   const { refreshToken } = getStoredTokens();
   if (!refreshToken) return null;
-  const resp = await fetch("/api/v1/auth/refresh", {
+  const resp = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ refresh_token: refreshToken }),
@@ -374,7 +375,7 @@ export async function apiRequest<T>(
     headers.set("Authorization", `Bearer ${accessToken}`);
   }
 
-  const resp = await fetch(`/api/v1${path}`, { ...options, headers });
+  const resp = await fetch(`${API_BASE}/api/v1${path}`, { ...options, headers });
   if (resp.status === 401 && retryOn401 && !path.startsWith("/auth/login")) {
     const refreshed = await tryRefresh();
     if (refreshed) {
@@ -383,6 +384,12 @@ export async function apiRequest<T>(
   }
 
   if (!resp.ok) {
+    const contentType = resp.headers.get("content-type") || "";
+    if (contentType.includes("text/html")) {
+      throw new Error(
+        "Backend API is not connected yet. Set VITE_API_BASE_URL in Netlify environment variables to your Render backend URL."
+      );
+    }
     let message = `Request failed (${resp.status})`;
     try {
       const errBody = await resp.json();

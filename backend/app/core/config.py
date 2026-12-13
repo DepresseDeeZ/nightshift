@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     llm_model: str = "mock-soc-v1"
     llm_api_key: str = ""
     llm_base_url: str = ""
+    cors_origins: str = "http://localhost:3000,http://localhost:5173,https://nightshift.umangraval.me"
 
     @model_validator(mode="after")
     def validate_production_safety(self) -> "Settings":

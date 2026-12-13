@@ -13,6 +13,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  Plug,
   Search,
   Shield,
   SlidersHorizontal,
@@ -51,6 +52,7 @@ const ROUTE_BREADCRUMBS: Array<{ prefix: string; section: string; page: string }
   { prefix: "/reports", section: "Governance", page: "NIS2 Reports" },
   { prefix: "/audit", section: "Governance", page: "Audit Log" },
   { prefix: "/accuracy", section: "Governance", page: "AI Accuracy" },
+  { prefix: "/connectors", section: "Governance", page: "M365 Connectors" },
   { prefix: "/portal", section: "Client", page: "Client Portal" },
 ];
 
@@ -123,6 +125,7 @@ export function Layout({ children }: { children: ReactNode }) {
         { to: "/reports", label: "NIS2 Reports", group: "Governance", icon: FileText },
         { to: "/audit", label: "Audit Log", group: "Governance", icon: Clock },
         { to: "/accuracy", label: "AI Accuracy", group: "Governance", icon: Activity },
+        { to: "/connectors", label: "M365 Connectors", group: "Governance", icon: Plug },
         { to: "/portal", label: "Client Portal", group: "Client", icon: Building2 },
       ]
     : [

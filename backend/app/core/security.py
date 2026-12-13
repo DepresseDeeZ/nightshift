@@ -52,6 +52,14 @@ def decrypt_totp_secret(token: str) -> str:
     return _get_fernet().decrypt(token.encode("utf-8")).decode("utf-8")
 
 
+def encrypt_secret(value: str) -> str:
+    return _get_fernet().encrypt(value.encode("utf-8")).decode("utf-8")
+
+
+def decrypt_secret(token: str) -> str:
+    return _get_fernet().decrypt(token.encode("utf-8")).decode("utf-8")
+
+
 def generate_totp_secret() -> str:
     return pyotp.random_base32()
 

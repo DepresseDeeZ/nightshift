@@ -594,3 +594,49 @@ class MonthlySignoff(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class ClientConnector(Base):
+    __tablename__ = "client_connectors"
+    __table_args__ = (
+        UniqueConstraint("client_id", "provider", name="uq_client_connectors_client_provider"),
+        CheckConstraint("provider IN ('microsoft_graph')", name="ck_client_connectors_provider"),
+        CheckConstraint("mode IN ('dry_run', 'live')", name="ck_client_connectors_mode"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    client_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("clients.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    provider: Mapped[str] = mapped_column(String(40), nullable=False, default="microsoft_graph")
+    display_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    mode: Mapped[str] = mapped_column(String(16), nullable=False, default="dry_run")
+    tenant_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    azure_client_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    client_secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    scopes: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=lambda: ["SecurityAlert.Read.All", "AuditLog.Read.All"],
+        server_default='["SecurityAlert.Read.All", "AuditLog.Read.All"]',
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_sync_status: Mapped[str] = mapped_column(String(24), nullable=False, default="never")
+    last_sync_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_event_cursor: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    total_events_ingested: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )

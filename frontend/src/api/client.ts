@@ -269,6 +269,44 @@ export interface AccuracyDashboard {
   }>;
 }
 
+export interface ConnectorItem {
+  id: string;
+  client_id: string;
+  provider: string;
+  display_name: string;
+  mode: "dry_run" | "live";
+  tenant_id: string;
+  azure_client_id: string;
+  has_client_secret: boolean;
+  scopes: string[];
+  enabled: boolean;
+  last_synced_at: string | null;
+  last_sync_status: string;
+  last_sync_error: string | null;
+  last_event_cursor: string | null;
+  total_events_ingested: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConnectorTestResult {
+  ok: boolean;
+  mode: string;
+  message: string;
+  endpoints: Record<string, string>;
+}
+
+export interface ConnectorSyncResult {
+  connector_id: string;
+  mode: string;
+  fetched_count: number;
+  ingested_count: number;
+  duplicate_count: number;
+  case_ids: string[];
+  investigated_case_ids: string[];
+  synced_at: string;
+}
+
 const TOKEN_KEY = "nightshift_access_token";
 const REFRESH_KEY = "nightshift_refresh_token";
 const USER_KEY = "nightshift_user";

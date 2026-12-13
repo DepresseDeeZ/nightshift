@@ -11,6 +11,7 @@ from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.cases.router import router as cases_router
 from app.modules.clients.router import router as clients_router
+from app.modules.connectors.router import router as connectors_router
 from app.modules.ingestion.router import router as ingestion_router
 from app.modules.metrics.router import router as metrics_router
 from app.modules.portal.router import router as portal_router
@@ -58,6 +59,7 @@ def health(db: Session = Depends(get_raw_db)) -> dict[str, str]:
 api_dependencies = [Depends(rate_limit_api)]
 app.include_router(auth_router, prefix="/api/v1", dependencies=api_dependencies)
 app.include_router(clients_router, prefix="/api/v1", dependencies=api_dependencies)
+app.include_router(connectors_router, prefix="/api/v1", dependencies=api_dependencies)
 app.include_router(users_router, prefix="/api/v1", dependencies=api_dependencies)
 app.include_router(audit_router, prefix="/api/v1", dependencies=api_dependencies)
 app.include_router(ingestion_router, prefix="/api/v1", dependencies=api_dependencies)

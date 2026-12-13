@@ -119,6 +119,10 @@ Where an analyst verifies what happened:
 ### 10. AI Accuracy (`/accuracy` | MSP only)
 - Scorecard for the AI triage engine: overall verdict accuracy, prompt-injection resistance rate, technician agreement percentage, median investigation speed/cost, and a table of evaluated simulator scenarios.
 
+### 11. M365 Connectors (`/connectors` | MSP only)
+- Read-only Microsoft Graph v1.0 connector (`SecurityAlert.Read.All` and `AuditLog.Read.All`) to pull Entra ID sign-ins, directory audits, and Defender alerts.
+- Supports **Dry Run** mode (zero Azure credentials needed) and **Live** mode (client secret encrypted at rest). Click **Test Connection**, then **Sync Now** to ingest events directly into the OCSF correlation and AI pipeline.
+
 ---
 
 ## 5. How the Tech Stack Runs Under the Hood

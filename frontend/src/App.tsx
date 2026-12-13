@@ -9,6 +9,7 @@ import { AuditLogPage } from "./pages/AuditLogPage";
 import { CaseDetailPage } from "./pages/CaseDetailPage";
 import { ClientPoliciesPage } from "./pages/ClientPoliciesPage";
 import { ClientPortalPage } from "./pages/ClientPortalPage";
+import { ConnectorsPage } from "./pages/ConnectorsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { MspOverviewPage } from "./pages/MspOverviewPage";
 import { QueuePage } from "./pages/QueuePage";
@@ -109,6 +110,14 @@ export function App() {
               element={
                 <ProtectedRoute mspOnly>
                   <AccuracyDashboardPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/connectors"
+              element={
+                <ProtectedRoute mspOnly>
+                  <ConnectorsPage />
                 </ProtectedRoute>
               }
             />

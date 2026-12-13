@@ -1,53 +1,52 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { apiRequest, CaseSummary, MspOverview } from "../api/client";
-import { SectionRule, SeverityBar, StatWidget } from "../components/SecurityWidgets";
+import { useNavigate } from "react-router-dom";
+import { apiRequest, MspOverview } from "../api/client";
+import { Layout } from "../components/Layout";
+import {
+  ClientAvatar,
+  KpiCell,
+  KpiStrip,
+  SectionRule,
+  SegmentedBreakdown,
+  StatusDot,
+  ThreatGlobeWidget,
+} from "../components/SecurityWidgets";
+
+type TenantTab = "all" | "attention" | "nis2";
 
 export function MspOverviewPage() {
+  const navigate = useNavigate();
   const [data, setData] = useState<MspOverview | null>(null);
-  const [cases, setCases] = useState<CaseSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<TenantTab>("all");
   const [simRunning, setSimRunning] = useState(false);
-  const [simMessage, setSimMessage] = useState<string | null>(null);
+  const [simMessage, setSimMessage] = useState("");
+  const [error, setError] = useState("");
 
   const loadOverview = async () => {
-    setLoading(true);
-    setError(null);
     try {
-      const [res, caseList] = await Promise.all([
-        apiRequest<MspOverview>("/metrics/overview"),
-        apiRequest<CaseSummary[]>("/cases"),
-      ]);
+      const res = await apiRequest<MspOverview>("/metrics/overview");
       setData(res);
-      setCases(caseList);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load overview");
-    } finally {
-      setLoading(false);
     }
   };
 
   useEffect(() => {
-    void loadOverview();
+    loadOverview();
   }, []);
 
-  const handleRunSimulator = async () => {
+  const runSimulator = async () => {
     setSimRunning(true);
-    setSimMessage(null);
-    setError(null);
+    setSimMessage("");
+    setError("");
     try {
-      const runs = await apiRequest<Array<{ run_id: string; case_id: string | null }>>(
+      const runs = await apiRequest<Array<{ run_id: string; case_id: string }>>(
         "/simulator/run",
-        { method: "POST", body: JSON.stringify({}) },
+        { method: "POST", body: "{}" }
       );
-      const uniqueCases = Array.from(
-        new Set(runs.map((r) => r.case_id).filter((id): id is string => Boolean(id))),
+      setSimMessage(
+        `Simulated ${runs.length} attack scenario${runs.length === 1 ? "" : "s"} and queued triage.`
       );
-      for (const caseId of uniqueCases) {
-        await apiRequest(`/cases/${caseId}/investigate`, { method: "POST" });
-      }
-      setSimMessage(`Simulated ${runs.length} scenarios and investigated ${uniqueCases.length} cases.`);
       await loadOverview();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Simulator run failed");
@@ -56,154 +55,258 @@ export function MspOverviewPage() {
     }
   };
 
-  const sevCounts = {
-    critical: cases.filter((c) => c.severity === "critical").length,
-    high: cases.filter((c) => c.severity === "high").length,
-    medium: cases.filter((c) => c.severity === "medium").length,
-    low: cases.filter((c) => c.severity === "low").length,
-  };
+  const filteredClients = (data?.clients || []).filter((c) => {
+    if (tab === "attention") return c.critical_cases > 0 || c.pending_approvals > 0;
+    if (tab === "nis2") return c.nis2_regulated;
+    return true;
+  });
+
+  const resolvedCount = Math.max(0, (data?.total_cases || 0) - (data?.open_cases || 0));
 
   return (
-    <div className="form-stack">
+    <Layout>
       <div className="page-header">
         <div>
-          <h1>MSP Operations Overview</h1>
+          <h1 className="page-title">Operations Overview</h1>
           <p className="page-subtitle">
-            Live posture across all client organizations: active investigations, human approvals, and
-            NIS2 reporting duties.
+            {data
+              ? `${data.total_clients} managed tenants · ${data.total_events} OCSF events · ${data.total_investigations} AI investigations`
+              : "Loading live multi-tenant telemetry..."}
           </p>
         </div>
-        <div className="inline-controls">
+        <div className="page-actions">
+          <button type="button" className="btn" onClick={() => navigate("/queue")}>
+            Open Triage Queue
+          </button>
           <button
             type="button"
             className="btn btn-primary"
-            onClick={handleRunSimulator}
+            onClick={runSimulator}
             disabled={simRunning}
           >
-            {simRunning ? "Running Simulator..." : "Run Simulator (8 Scenarios)"}
+            {simRunning ? "Simulating..." : "Run Attack Simulator"}
           </button>
-          <Link to="/queue" className="btn">
-            Open Incident Queue
-          </Link>
         </div>
       </div>
 
-      {simMessage && <div className="banner">{simMessage}</div>}
-      {error && <div className="banner banner-error">{error}</div>}
+      {error ? <div className="banner error">{error}</div> : null}
+      {simMessage ? <div className="banner success">{simMessage}</div> : null}
 
-      {loading && !data ? (
-        <div className="card">Loading MSP overview...</div>
-      ) : !data ? (
-        <div className="card">No overview data available.</div>
-      ) : (
+      <div className="underline-tabs" role="tablist" aria-label="Overview views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "all"}
+          className={`underline-tab ${tab === "all" ? "active" : ""}`}
+          onClick={() => setTab("all")}
+        >
+          All Tenants <span className="tab-count">{data?.clients.length ?? 0}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "attention"}
+          className={`underline-tab ${tab === "attention" ? "active" : ""}`}
+          onClick={() => setTab("attention")}
+        >
+          Needs Attention{" "}
+          <span className="tab-count">
+            {(data?.clients || []).filter((c) => c.critical_cases > 0 || c.pending_approvals > 0)
+              .length}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "nis2"}
+          className={`underline-tab ${tab === "nis2" ? "active" : ""}`}
+          onClick={() => setTab("nis2")}
+        >
+          NIS2 Regulated{" "}
+          <span className="tab-count">
+            {(data?.clients || []).filter((c) => c.nis2_regulated).length}
+          </span>
+        </button>
+      </div>
+
+      {data ? (
         <>
-          <div className="kpi-grid">
-            <StatWidget
-              label="Protected Clients"
-              value={data.total_clients}
-              help="Isolated tenants under RLS"
-            />
-            <StatWidget
-              label="Open / Active Cases"
+          <KpiStrip>
+            <KpiCell
+              label="Open Cases"
               value={data.open_cases}
-              help="Waiting for triage or containment"
-              tone={data.open_cases > 0 ? "medium" : "ok"}
+              delta={`${data.total_cases} total`}
+              deltaTone="neutral"
+              sub={`${data.needs_human_cases} awaiting human review`}
+              sparkSeed={[8, 12, 10, 15, 13, 18, 16, Math.max(4, data.open_cases)]}
             />
-            <StatWidget
-              label="Critical Cases"
+            <KpiCell
+              label="Critical Severity"
               value={data.critical_cases}
-              help="Highest business impact"
-              tone={data.critical_cases > 0 ? "critical" : "ok"}
+              delta={data.critical_cases > 0 ? "Priority" : "Clear"}
+              deltaTone={data.critical_cases > 0 ? "negative" : "positive"}
+              sub="Active high-impact alerts"
+              sparkSeed={[2, 4, 3, 5, 2, 3, 2, Math.max(1, data.critical_cases)]}
             />
-            <StatWidget
+            <KpiCell
               label="Pending Approvals"
               value={data.pending_approvals}
-              help="Simulated actions awaiting human OK"
-              tone={data.pending_approvals > 0 ? "high" : "ok"}
+              delta={data.pending_approvals > 0 ? "Action req" : "Nominal"}
+              deltaTone={data.pending_approvals > 0 ? "negative" : "positive"}
+              sub="Bounded containment gates"
+              sparkSeed={[5, 6, 4, 8, 7, 5, 4, Math.max(1, data.pending_approvals)]}
             />
-            <StatWidget
-              label="Needs Human Review"
-              value={data.needs_human_cases}
-              help="Uncertain or failed AI output"
-              tone={data.needs_human_cases > 0 ? "high" : "ok"}
-            />
-            <StatWidget
-              label="Reportable (NIS2)"
+            <KpiCell
+              label="NIS2 Reportable"
               value={data.reportable_cases}
-              help="Statutory deadline clocks active"
+              delta="24h / 72h SLA"
+              deltaTone="positive"
+              sub="Regulated incident clock"
+              sparkSeed={[1, 2, 2, 3, 2, 3, 4, Math.max(1, data.reportable_cases)]}
             />
-          </div>
+          </KpiStrip>
 
-          <SectionRule label="Severity Distribution" />
-
-          <section className="card">
-            <h2>Case Severity Mix</h2>
-            <p className="section-intro">
-              Proportional breakdown of all correlated cases across your protected clients.
-            </p>
-            <SeverityBar {...sevCounts} />
-          </section>
-
-          <SectionRule label="Protected Companies" />
-
-          <section className="card">
-            <h2>Client Organizations</h2>
-            <p className="section-intro">
-              Click Queue or Portal on any client row to inspect their incidents directly.
-            </p>
-            {data.clients.length === 0 ? (
-              <p>No client organizations found.</p>
-            ) : (
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Client</th>
-                      <th>Country</th>
-                      <th>NIS2 Scope</th>
-                      <th>Open Cases</th>
-                      <th>Critical</th>
-                      <th>Pending Approvals</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.clients.map((cl) => (
-                      <tr key={cl.client_id}>
-                        <td>
-                          <strong>{cl.name}</strong>
-                          <div className="mono" style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-                            {cl.slug}
-                          </div>
-                        </td>
-                        <td className="mono">{cl.country}</td>
-                        <td>
-                          <span className={`badge ${cl.nis2_regulated ? "badge-medium" : "badge-low"}`}>
-                            {cl.nis2_regulated ? "NIS2 Regulated" : "Standard"}
-                          </span>
-                        </td>
-                        <td className="mono">{cl.open_cases}</td>
-                        <td className="mono">{cl.critical_cases}</td>
-                        <td className="mono">{cl.pending_approvals}</td>
-                        <td>
-                          <div className="inline-controls">
-                            <Link to="/queue" className="btn">
-                              Queue
-                            </Link>
-                            <Link to="/portal" className="btn">
-                              Portal
-                            </Link>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          <section className="analytics-hero">
+            <div className="hero-left">
+              <div>
+                <div className="hero-eyebrow">Autonomous Triage Posture</div>
+                <div className="hero-headline-row" style={{ marginTop: 6 }}>
+                  <span className="hero-big-num">{data.total_cases}</span>
+                  <span className="hero-delta-pill">
+                    {data.total_investigations} AI runs
+                  </span>
+                </div>
+                <p className="card-subtitle" style={{ marginTop: 4 }}>
+                  Correlated cases across {data.total_clients} managed DACH tenants
+                </p>
               </div>
-            )}
+
+              <SegmentedBreakdown
+                segments={[
+                  {
+                    label: "Critical",
+                    count: data.critical_cases,
+                    color: "var(--accent-red)",
+                  },
+                  {
+                    label: "Needs Human",
+                    count: data.needs_human_cases,
+                    color: "var(--accent-amber)",
+                  },
+                  {
+                    label: "Open",
+                    count: Math.max(0, data.open_cases - data.critical_cases),
+                    color: "var(--accent-violet)",
+                  },
+                  {
+                    label: "Resolved",
+                    count: resolvedCount,
+                    color: "var(--accent-emerald)",
+                  },
+                ]}
+              />
+            </div>
+
+            <ThreatGlobeWidget
+              tags={[
+                {
+                  label: "DACH",
+                  value: `${data.total_clients} tenants`,
+                  tone: "emerald",
+                  style: { top: 22, right: 10 },
+                },
+                {
+                  label: "Events",
+                  value: data.total_events,
+                  tone: "violet",
+                  style: { bottom: 32, left: 8 },
+                },
+              ]}
+            />
           </section>
+
+          <SectionRule label="Managed Tenants" />
+
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tenant</th>
+                  <th>Region</th>
+                  <th>Compliance</th>
+                  <th>Open Cases</th>
+                  <th>Critical</th>
+                  <th>Approvals</th>
+                  <th>Posture</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredClients.map((c) => (
+                  <tr
+                    key={c.client_id}
+                    className="clickable-row"
+                    onClick={() => navigate(`/queue?client_id=${c.client_id}`)}
+                  >
+                    <td>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <ClientAvatar name={c.name} />
+                        <div>
+                          <div style={{ fontWeight: 600 }}>{c.name}</div>
+                          <div className="subtle mono" style={{ fontSize: 11 }}>
+                            {c.slug}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="mono">{c.country}</td>
+                    <td>
+                      {c.nis2_regulated ? (
+                        <span className="badge violet">NIS2</span>
+                      ) : (
+                        <span className="badge">Standard</span>
+                      )}
+                    </td>
+                    <td className="mono">{c.open_cases}</td>
+                    <td className="mono">
+                      {c.critical_cases > 0 ? (
+                        <span className="badge critical">{c.critical_cases}</span>
+                      ) : (
+                        "0"
+                      )}
+                    </td>
+                    <td className="mono">{c.pending_approvals}</td>
+                    <td>
+                      <StatusDot
+                        tone={
+                          c.critical_cases > 0
+                            ? "red"
+                            : c.pending_approvals > 0
+                            ? "amber"
+                            : "emerald"
+                        }
+                        label={
+                          c.critical_cases > 0
+                            ? "Critical"
+                            : c.pending_approvals > 0
+                            ? "Review"
+                            : "Nominal"
+                        }
+                      />
+                    </td>
+                  </tr>
+                ))}
+                {filteredClients.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="muted" style={{ textAlign: "center", padding: 24 }}>
+                      No tenants match this filter.
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
         </>
-      )}
-    </div>
+      ) : null}
+    </Layout>
   );
 }

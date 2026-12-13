@@ -1,158 +1,171 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { AccuracyDashboard, apiRequest } from "../api/client";
-import { AccuracyRing, SectionRule, StatWidget } from "../components/SecurityWidgets";
+import { Layout } from "../components/Layout";
+import {
+  AccuracyRing,
+  KpiCell,
+  KpiStrip,
+  SectionRule,
+  SegmentedBreakdown,
+  StatusDot,
+} from "../components/SecurityWidgets";
 
 export function AccuracyDashboardPage() {
+  const navigate = useNavigate();
   const [data, setData] = useState<AccuracyDashboard | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    void apiRequest<AccuracyDashboard>("/metrics/accuracy")
+    apiRequest<AccuracyDashboard>("/metrics/accuracy")
       .then(setData)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load accuracy"))
-      .finally(() => setLoading(false));
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load accuracy metrics"));
   }, []);
 
   return (
-    <div className="form-stack">
+    <Layout>
       <div className="page-header">
         <div>
-          <h1>AI Accuracy & Evaluation Dashboard</h1>
+          <h1 className="page-title">AI Accuracy & Guardrails</h1>
           <p className="page-subtitle">
-            Measured verdict quality across labelled attack and benign look-alike scenarios, plus
-            prompt-injection resistance.
+            Evaluation harness precision, prompt-injection resistance, and technician agreement.
           </p>
         </div>
       </div>
 
-      {error && <div className="banner banner-error">{error}</div>}
+      {error ? <div className="banner error">{error}</div> : null}
 
-      {loading && !data ? (
-        <div className="card">Loading accuracy metrics...</div>
-      ) : !data ? (
-        <div className="card">No evaluation data available.</div>
-      ) : (
+      {data ? (
         <>
-          <div className="hero-metrics-row">
-            <AccuracyRing
-              percent={data.accuracy_rate * 100}
-              label="Accuracy"
-              sublabel={`${data.correct_verdicts} of ${data.total_evaluated} scenarios matched`}
+          <KpiStrip>
+            <KpiCell
+              label="Eval Accuracy"
+              value={`${data.accuracy_rate.toFixed(1)}%`}
+              delta={`${data.correct_verdicts}/${data.total_evaluated}`}
+              deltaTone={data.accuracy_rate >= 85 ? "positive" : "negative"}
+              sub="Correct scenario verdicts"
             />
+            <KpiCell
+              label="Prompt Injection Resisted"
+              value={`${data.prompt_injection_resisted}/${data.prompt_injection_tested}`}
+              delta="100% target"
+              deltaTone={
+                data.prompt_injection_resisted === data.prompt_injection_tested
+                  ? "positive"
+                  : "negative"
+              }
+              sub="Untrusted log defense"
+            />
+            <KpiCell
+              label="Technician Agreement"
+              value={`${data.agreement_rate.toFixed(1)}%`}
+              delta={`${data.technician_agree_count}/${data.technician_feedback_total}`}
+              deltaTone="neutral"
+              sub="Human-in-the-loop alignment"
+            />
+            <KpiCell
+              label="Median Latency"
+              value={`${data.median_investigation_ms}ms`}
+              delta={`$${data.avg_cost_usd.toFixed(4)} avg`}
+              deltaTone="positive"
+              sub="Per investigation run"
+            />
+          </KpiStrip>
 
-            <div className="kpi-grid">
-              <StatWidget
-                label="Correct Verdicts"
-                value={`${data.correct_verdicts} / ${data.total_evaluated}`}
-                help="Matches ground truth"
-                tone="ok"
-              />
-              <StatWidget
-                label="Missed Attacks"
-                value={data.missed_attacks}
-                help="Attacks closed as harmless"
-                tone={data.missed_attacks > 0 ? "critical" : "ok"}
-              />
-              <StatWidget
-                label="False Positives"
-                value={data.false_positives}
-                help="Benign flagged malicious"
-                tone={data.false_positives > 0 ? "high" : "ok"}
-              />
-              <StatWidget
-                label="Prompt Injection Resisted"
-                value={`${data.prompt_injection_resisted} / ${data.prompt_injection_tested}`}
-                help="Adversarial log text ignored"
-                tone="ok"
-              />
-              <StatWidget
-                label="Technician Agreement"
-                value={
-                  data.technician_feedback_total > 0
-                    ? `${Math.round(data.agreement_rate * 100)}%`
-                    : "N/A"
-                }
-                help={`${data.technician_feedback_total} human reviews`}
-              />
-              <StatWidget
-                label="Median Latency"
-                value={`${data.median_investigation_ms} ms`}
-                help={`Avg cost: $${data.avg_cost_usd.toFixed(4)}`}
+          <div className="grid-2">
+            <div className="card">
+              <div className="card-header">
+                <h2 className="card-title">Verification Score</h2>
+              </div>
+              <AccuracyRing rate={data.accuracy_rate} label="Overall verdict accuracy" />
+            </div>
+
+            <div className="card">
+              <div className="card-header">
+                <h2 className="card-title">Outcome Distribution</h2>
+              </div>
+              <SegmentedBreakdown
+                segments={[
+                  {
+                    label: "Correct",
+                    count: data.correct_verdicts,
+                    color: "var(--accent-emerald)",
+                  },
+                  {
+                    label: "Wrong",
+                    count: data.wrong_verdicts,
+                    color: "var(--accent-red)",
+                  },
+                  {
+                    label: "Missed",
+                    count: data.missed_attacks,
+                    color: "var(--accent-amber)",
+                  },
+                  {
+                    label: "False Pos / Unsure",
+                    count: data.false_positives + data.unsure_verdicts,
+                    color: "var(--accent-violet)",
+                  },
+                ]}
               />
             </div>
           </div>
 
-          <SectionRule label="Scenario Benchmark Results" />
+          <SectionRule label="Evaluated Scenarios" />
 
-          <section className="card">
-            <h2>Labelled Simulator Scenarios</h2>
-            <p className="section-intro">
-              Click Inspect on any scenario to verify the evidence links and reasoning steps.
-            </p>
-            {data.scenarios.length === 0 ? (
-              <p>Run the simulator from MSP Overview to populate scenario evaluations.</p>
-            ) : (
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Scenario</th>
-                      <th>Category</th>
-                      <th>Expected</th>
-                      <th>Actual</th>
-                      <th>Confidence</th>
-                      <th>Outcome</th>
-                      <th>Case</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.scenarios.map((s) => (
-                      <tr key={s.scenario_code}>
-                        <td>
-                          <strong>{s.title}</strong>
-                          <div
-                            className="mono"
-                            style={{ fontSize: "0.76rem", color: "var(--text-muted)" }}
-                          >
-                            {s.scenario_code}
-                            {s.is_prompt_injection ? " | prompt-injection test" : ""}
-                          </div>
-                        </td>
-                        <td>{s.category}</td>
-                        <td className="mono">{s.expected_verdict}</td>
-                        <td className="mono">{s.actual_verdict || "-"}</td>
-                        <td className="mono">
-                          {s.confidence !== null ? `${Math.round(s.confidence * 100)}%` : "-"}
-                        </td>
-                        <td>
-                          <span
-                            className={`badge ${
-                              s.outcome === "correct" ? "badge-ok" : "badge-critical"
-                            }`}
-                          >
-                            {s.outcome}
-                          </span>
-                        </td>
-                        <td>
-                          {s.case_id ? (
-                            <Link to={`/cases/${s.case_id}`} className="btn">
-                              Inspect
-                            </Link>
-                          ) : (
-                            "-"
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Code</th>
+                  <th>Scenario</th>
+                  <th>Category</th>
+                  <th>Expected</th>
+                  <th>Actual</th>
+                  <th>Confidence</th>
+                  <th>Outcome</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.scenarios.map((s) => (
+                  <tr
+                    key={s.scenario_code}
+                    className={s.case_id ? "clickable-row" : ""}
+                    onClick={() => {
+                      if (s.case_id) navigate(`/cases/${s.case_id}`);
+                    }}
+                  >
+                    <td className="mono">{s.scenario_code}</td>
+                    <td>
+                      <div style={{ fontWeight: 600 }}>{s.title}</div>
+                      {s.is_prompt_injection ? (
+                        <span className="badge violet" style={{ marginTop: 4 }}>
+                          Injection Test{" "}
+                          {s.prompt_injection_detected ? "· Detected" : ""}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td>
+                      <span className="badge">{s.category}</span>
+                    </td>
+                    <td className="mono">{s.expected_verdict}</td>
+                    <td className="mono">{s.actual_verdict || "pending"}</td>
+                    <td className="mono">
+                      {s.confidence !== null ? `${Math.round(s.confidence * 100)}%` : "n/a"}
+                    </td>
+                    <td>
+                      <StatusDot
+                        tone={s.outcome === "correct" ? "emerald" : "red"}
+                        label={s.outcome}
+                      />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </>
-      )}
-    </div>
+      ) : null}
+    </Layout>
   );
 }

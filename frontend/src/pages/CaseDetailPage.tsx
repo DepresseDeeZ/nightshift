@@ -1,111 +1,151 @@
-import React, { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { FormEvent, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { apiRequest, CaseDetail, DeadlineItem } from "../api/client";
-import { LiveCountdownWidget, SectionRule } from "../components/SecurityWidgets";
-import { useAuth } from "../context/AuthContext";
+import { Layout } from "../components/Layout";
+import {
+  LiveCountdownWidget,
+  SectionRule,
+  StatusDot,
+} from "../components/SecurityWidgets";
+
+type DetailTab = "overview" | "events" | "actions" | "notes";
 
 export function CaseDetailPage() {
   const { caseId } = useParams<{ caseId: string }>();
-  const { isMsp } = useAuth();
+  const navigate = useNavigate();
 
   const [detail, setDetail] = useState<CaseDetail | null>(null);
   const [deadlines, setDeadlines] = useState<DeadlineItem[]>([]);
-  const [highlightedEventId, setHighlightedEventId] = useState<string | null>(null);
+  const [tab, setTab] = useState<DetailTab>("overview");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 
   const [commentBody, setCommentBody] = useState("");
-  const [clientVisible, setClientVisible] = useState(false);
+  const [commentVisible, setCommentVisible] = useState(false);
   const [feedbackNote, setFeedbackNote] = useState("");
+  const [correctedVerdict, setCorrectedVerdict] = useState("");
+  const [actionNotes, setActionNotes] = useState<Record<string, string>>({});
 
-  const loadCase = async () => {
+  const loadAll = async () => {
     if (!caseId) return;
     setLoading(true);
-    setError(null);
     try {
       const [caseRes, dlRes] = await Promise.all([
         apiRequest<CaseDetail>(`/cases/${caseId}`),
-        apiRequest<DeadlineItem[]>(`/cases/${caseId}/deadlines`),
+        apiRequest<DeadlineItem[]>(`/cases/${caseId}/deadlines`).catch(() => []),
       ]);
       setDetail(caseRes);
       setDeadlines(dlRes);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load case");
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Failed to load case detail",
+      });
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    void loadCase();
+    loadAll();
   }, [caseId]);
-
-  const jumpToEvent = (eventId: string) => {
-    setHighlightedEventId(eventId);
-    const el = document.getElementById(`event-${eventId}`);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
-  };
 
   const runInvestigation = async () => {
     if (!caseId) return;
     setBusy(true);
-    setError(null);
+    setBanner(null);
     try {
       await apiRequest(`/cases/${caseId}/investigate`, { method: "POST" });
-      await loadCase();
+      setBanner({ kind: "success", text: "AI investigation completed." });
+      await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Investigation failed");
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Investigation failed",
+      });
     } finally {
       setBusy(false);
     }
   };
 
-  const patchCase = async (patch: Record<string, unknown>) => {
+  const updateStatus = async (newStatus: string) => {
     if (!caseId) return;
     setBusy(true);
-    setError(null);
     try {
-      await apiRequest(`/cases/${caseId}`, { method: "PATCH", body: JSON.stringify(patch) });
-      await loadCase();
+      await apiRequest(`/cases/${caseId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: newStatus }),
+      });
+      await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Update failed");
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Failed to update status",
+      });
     } finally {
       setBusy(false);
     }
   };
 
-  const handleActionDecision = async (actionId: string, decision: "approve" | "reject") => {
+  const draftNis2 = async (reportType: string, language: "de" | "en") => {
+    if (!caseId) return;
     setBusy(true);
-    setError(null);
+    try {
+      await apiRequest(`/cases/${caseId}/reports/draft`, {
+        method: "POST",
+        body: JSON.stringify({ report_type: reportType, language }),
+      });
+      navigate("/reports");
+    } catch (err) {
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Failed to draft NIS2 report",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const decideAction = async (actionId: string, decision: "approve" | "reject") => {
+    setBusy(true);
+    setBanner(null);
     try {
       await apiRequest(`/actions/${actionId}/${decision}`, {
         method: "POST",
-        body: JSON.stringify({ note: `${decision}d from case detail` }),
+        body: JSON.stringify({ note: actionNotes[actionId] || `${decision}d via Case Detail` }),
       });
-      await loadCase();
+      setBanner({ kind: "success", text: `Action ${decision}d.` });
+      await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Action decision failed");
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : `Action ${decision} failed`,
+      });
     } finally {
       setBusy(false);
     }
   };
 
-  const submitComment = async (e: React.FormEvent) => {
+  const submitComment = async (e: FormEvent) => {
     e.preventDefault();
     if (!caseId || !commentBody.trim()) return;
     setBusy(true);
     try {
       await apiRequest(`/cases/${caseId}/comments`, {
         method: "POST",
-        body: JSON.stringify({ body: commentBody, is_client_visible: clientVisible }),
+        body: JSON.stringify({
+          body: commentBody.trim(),
+          is_client_visible: commentVisible,
+        }),
       });
       setCommentBody("");
-      await loadCase();
+      await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to add comment");
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Failed to post comment",
+      });
     } finally {
       setBusy(false);
     }
@@ -117,287 +157,424 @@ export function CaseDetailPage() {
     try {
       await apiRequest(`/cases/${caseId}/feedback`, {
         method: "POST",
-        body: JSON.stringify({ decision, note: feedbackNote }),
+        body: JSON.stringify({
+          decision,
+          corrected_verdict: decision === "disagree" ? correctedVerdict || null : null,
+          note: feedbackNote.trim(),
+        }),
       });
       setFeedbackNote("");
-      await loadCase();
+      setBanner({ kind: "success", text: "Technician feedback recorded." });
+      await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to record feedback");
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Failed to submit feedback",
+      });
     } finally {
       setBusy(false);
     }
   };
 
-  if (loading && !detail) return <div className="card">Loading case details...</div>;
-  if (error && !detail) return <div className="banner banner-error">{error}</div>;
-  if (!detail) return <div className="card">Case not found.</div>;
-
-  const { case: c, events, comments, feedback, investigations, actions } = detail;
-  const latestInv = investigations[0] ?? null;
+  const c = detail?.case;
+  const latestInv = detail?.investigations[0];
 
   return (
-    <div className="form-stack">
+    <Layout>
       <div className="page-header">
         <div>
-          <div className="inline-controls">
-            <span className="mono">{c.case_number}</span>
-            <span className={`badge badge-${c.severity}`}>{c.severity}</span>
-            <span className="badge badge-medium">{c.status}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+            <button type="button" className="btn btn-sm" onClick={() => navigate("/queue")}>
+              Back to Queue
+            </button>
+            {c ? <span className={`badge ${c.severity}`}>{c.severity}</span> : null}
+            {c ? <span className="badge mono">{c.case_number}</span> : null}
+            {c?.is_potentially_reportable ? (
+              <span className="badge violet">NIS2 Reportable</span>
+            ) : null}
           </div>
-          <h1 style={{ marginTop: "0.35rem" }}>{c.title}</h1>
+          <h1 className="page-title">{c ? c.title : loading ? "Loading case..." : "Case"}</h1>
           <p className="page-subtitle">
-            Priority {c.priority_score} | Rule: <span className="mono">{c.rule_code}</span>
+            {c
+              ? `Actor: ${c.primary_actor || "n/a"} · Device: ${c.primary_device || "n/a"} · Priority ${c.priority_score}`
+              : ""}
           </p>
         </div>
 
-        {isMsp && (
-          <div className="inline-controls">
+        {c ? (
+          <div className="page-actions">
+            <select
+              className="select"
+              value={c.status}
+              onChange={(e) => updateStatus(e.target.value)}
+              disabled={busy}
+              aria-label="Case status"
+            >
+              <option value="open">open</option>
+              <option value="investigating">investigating</option>
+              <option value="needs_human">needs_human</option>
+              <option value="contained">contained</option>
+              <option value="closed">closed</option>
+            </select>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => draftNis2("early_warning_24h", "de")}
+              disabled={busy}
+            >
+              Draft 24h NIS2 (DE)
+            </button>
             <button
               type="button"
               className="btn btn-primary"
               onClick={runInvestigation}
               disabled={busy}
             >
-              {busy ? "Running..." : "Run AI Investigation"}
-            </button>
-            <select
-              aria-label="Case status"
-              className="select"
-              style={{ width: "auto" }}
-              value={c.status}
-              onChange={(e) => void patchCase({ status: e.target.value })}
-              disabled={busy}
-            >
-              <option value="open">Open</option>
-              <option value="investigating">Investigating</option>
-              <option value="needs_human">Needs Human</option>
-              <option value="contained">Contained</option>
-              <option value="resolved">Resolved</option>
-              <option value="false_positive">False Positive</option>
-            </select>
-            <button
-              type="button"
-              className="btn"
-              onClick={() =>
-                void patchCase({ is_potentially_reportable: !c.is_potentially_reportable })
-              }
-              disabled={busy}
-            >
-              {c.is_potentially_reportable ? "Reportable (NIS2)" : "Mark Reportable"}
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => void patchCase({ gdpr_possible_breach: !c.gdpr_possible_breach })}
-              disabled={busy}
-            >
-              {c.gdpr_possible_breach ? "GDPR Flagged" : "Flag GDPR Breach"}
+              {busy ? "Working..." : "Run AI Investigation"}
             </button>
           </div>
-        )}
+        ) : null}
       </div>
 
-      {error && <div className="banner banner-error">{error}</div>}
+      {banner ? <div className={`banner ${banner.kind}`}>{banner.text}</div> : null}
 
-      {c.is_potentially_reportable && deadlines.length > 0 && (
-        <>
-          <SectionRule label="Live Regulatory Deadlines" />
-          <section className="card form-stack">
-            <div className="inline-controls" style={{ justifyContent: "space-between" }}>
-              <div>
-                <h2 style={{ margin: 0 }}>Statutory Reporting Countdowns (Drafts Only)</h2>
-                <p className="section-intro" style={{ marginBottom: 0 }}>
-                  Deadlines tick live from time of awareness. Humans always review and submit.
-                </p>
-              </div>
-              <Link to={`/reports?case_id=${c.id}`} className="btn btn-primary">
-                Open Report Editor
-              </Link>
-            </div>
-            <div className="kpi-grid">
-              {deadlines.map((d) => (
-                <LiveCountdownWidget key={d.report_type} label={d.label_en} dueAt={d.due_at} />
-              ))}
-            </div>
-          </section>
-        </>
-      )}
-
-      <SectionRule label="Investigation & Containment" />
-
-      <div className="split-grid">
-        <div className="form-stack">
-          <section className="card form-stack">
-            <h2>AI Investigation & Verified Evidence</h2>
-            {!latestInv ? (
-              <p>No investigation recorded yet.</p>
-            ) : (
-              <>
-                {latestInv.prompt_injection_detected && (
-                  <div className="banner banner-warn">
-                    <strong>Prompt-Injection Attempt Detected & Neutralized:</strong> Adversarial
-                    instructions inside log/email fields were ignored.
-                  </div>
-                )}
-                <div className="inline-controls">
-                  <span className={`badge badge-${latestInv.verdict || "unsure"}`}>
-                    Verdict: {latestInv.verdict || "unsure"}
-                  </span>
-                  <span className="mono">
-                    Confidence: {Math.round((latestInv.confidence || 0) * 100)}%
-                  </span>
-                  <span className="mono" style={{ color: "var(--text-muted)" }}>
-                    {latestInv.provider}/{latestInv.model}
-                  </span>
-                </div>
-                <p style={{ margin: 0 }}>{latestInv.summary}</p>
-
-                <SectionRule label="Evidence-Linked Claims" />
-
-                <div className="form-stack">
-                  {latestInv.claims.map((claim, idx) => (
-                    <div key={idx} className="banner">
-                      <div>{claim.statement}</div>
-                      <div className="inline-controls" style={{ marginTop: "0.45rem" }}>
-                        {claim.evidence_event_ids.map((eid) => (
-                          <button
-                            key={eid}
-                            type="button"
-                            className="btn mono"
-                            style={{ minHeight: "30px", fontSize: "0.75rem" }}
-                            onClick={() => jumpToEvent(eid)}
-                          >
-                            Jump to Event {eid.slice(0, 8)}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <details>
-                  <summary style={{ fontWeight: 600 }}>
-                    Reasoning Steps & Read-Only Tool Trace ({latestInv.tool_trace.length} calls)
-                  </summary>
-                  <div className="form-stack" style={{ marginTop: "0.6rem", fontSize: "0.85rem" }}>
-                    {latestInv.reasoning_steps.map((s, i) => (
-                      <div key={i}>
-                        <strong className="mono">{s.step}:</strong> {s.detail}
-                      </div>
-                    ))}
-                    {latestInv.tool_trace.map((t, i) => (
-                      <div key={i} className="mono" style={{ color: "var(--text-muted)" }}>
-                        {t.tool}({JSON.stringify(t.args)}) -&gt; {t.returned_count} rows
-                      </div>
-                    ))}
-                  </div>
-                </details>
-              </>
-            )}
-          </section>
-
-          <section className="card">
-            <h2>Event Timeline ({events.length})</h2>
-            <p className="section-intro">
-              Chronological OCSF-normalized telemetry linked to this case.
-            </p>
-            <div className="form-stack">
-              {events.map((ev) => (
-                <div
-                  key={ev.id}
-                  id={`event-${ev.id}`}
-                  className={`banner ${highlightedEventId === ev.id ? "event-highlight" : ""}`}
-                >
-                  <div className="inline-controls" style={{ justifyContent: "space-between" }}>
-                    <span className="mono" style={{ fontWeight: 700 }}>
-                      {ev.event_type} (OCSF {ev.class_uid}, sev {ev.severity_id})
-                    </span>
-                    <span className="mono" style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-                      {new Date(ev.event_time).toLocaleString()}
-                    </span>
-                  </div>
-                  <div style={{ marginTop: "0.35rem" }}>{ev.message}</div>
-                  <div
-                    className="mono"
-                    style={{ fontSize: "0.76rem", color: "var(--text-muted)", marginTop: "0.3rem" }}
-                  >
-                    ID: {ev.id} | Actor: {ev.actor_email || "-"} | Device: {ev.device_id || "-"} | IP:{" "}
-                    {ev.src_ip || "-"}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
+      {deadlines.length > 0 ? (
+        <div className="kpi-grid">
+          {deadlines.map((dl) => (
+            <LiveCountdownWidget
+              key={dl.report_type}
+              dueAt={dl.due_at}
+              label={`${dl.label_en} (${dl.report_type})`}
+            />
+          ))}
         </div>
+      ) : null}
 
-        <div className="form-stack">
-          <section className="card form-stack">
-            <h2>Response Actions (Simulated V1)</h2>
-            <p className="section-intro" style={{ marginBottom: 0 }}>
-              Every action is evaluated against the client&apos;s policy before execution.
-            </p>
-            {actions.length === 0 ? (
-              <p>No containment actions recommended.</p>
-            ) : (
-              actions.map((act) => (
-                <div key={act.id} className="banner form-stack">
-                  <div className="inline-controls" style={{ justifyContent: "space-between" }}>
-                    <strong className="mono">{act.action_type}</strong>
+      <div className="underline-tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "overview"}
+          className={`underline-tab ${tab === "overview" ? "active" : ""}`}
+          onClick={() => setTab("overview")}
+        >
+          Investigation & Evidence
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "events"}
+          className={`underline-tab ${tab === "events" ? "active" : ""}`}
+          onClick={() => setTab("events")}
+        >
+          OCSF Events <span className="tab-count">{detail?.events.length ?? 0}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "actions"}
+          className={`underline-tab ${tab === "actions" ? "active" : ""}`}
+          onClick={() => setTab("actions")}
+        >
+          Containment Actions <span className="tab-count">{detail?.actions.length ?? 0}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "notes"}
+          className={`underline-tab ${tab === "notes" ? "active" : ""}`}
+          onClick={() => setTab("notes")}
+        >
+          Notes & Feedback{" "}
+          <span className="tab-count">
+            {(detail?.comments.length ?? 0) + (detail?.feedback.length ?? 0)}
+          </span>
+        </button>
+      </div>
+
+      {detail && tab === "overview" ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          {latestInv ? (
+            <>
+              <div className="card">
+                <div className="card-header">
+                  <div>
+                    <h2 className="card-title">
+                      AI Verdict: {latestInv.verdict || "pending"}{" "}
+                      {latestInv.confidence !== null
+                        ? `(${Math.round(latestInv.confidence * 100)}% confidence)`
+                        : ""}
+                    </h2>
+                    <p className="card-subtitle">
+                      {latestInv.provider} / {latestInv.model} · {latestInv.duration_ms}ms · $
+                      {latestInv.cost_usd.toFixed(4)}
+                    </p>
+                  </div>
+                  <div style={{ display: "flex", gap: 8 }}>
+                    {latestInv.prompt_injection_detected ? (
+                      <span className="badge critical">Prompt Injection Blocked</span>
+                    ) : null}
                     <span
                       className={`badge ${
-                        act.status === "executed_simulated"
-                          ? "badge-ok"
-                          : act.status === "blocked_by_policy"
-                            ? "badge-blocked"
-                            : "badge-pending"
+                        latestInv.validation_status === "valid" ? "verified" : "amber"
                       }`}
                     >
-                      {act.status}
+                      {latestInv.validation_status}
                     </span>
                   </div>
-                  <div className="mono" style={{ fontSize: "0.82rem" }}>
-                    Target: {act.target} | Policy: {act.policy_mode_snapshot} | SIMULATED
-                  </div>
-                  <div style={{ fontSize: "0.86rem" }}>{act.reason}</div>
-                  {isMsp && act.status === "pending_approval" && (
-                    <div className="inline-controls">
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={() => void handleActionDecision(act.id, "approve")}
-                        disabled={busy}
-                      >
-                        Approve (Simulated)
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-danger"
-                        onClick={() => void handleActionDecision(act.id, "reject")}
-                        disabled={busy}
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  )}
                 </div>
-              ))
-            )}
-          </section>
+                <p style={{ margin: 0 }}>{latestInv.summary}</p>
+              </div>
 
-          {isMsp && (
-            <section className="card form-stack">
-              <h2>Analyst Verdict Feedback</h2>
+              <div className="grid-2">
+                <div className="card">
+                  <div className="card-header">
+                    <h3 className="card-title">Grounded Claims</h3>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {latestInv.claims.map((cl, i) => (
+                      <div
+                        key={i}
+                        style={{
+                          paddingBottom: 10,
+                          borderBottom: "1px solid var(--border-hairline)",
+                        }}
+                      >
+                        <div>{cl.statement}</div>
+                        <div className="mono subtle" style={{ fontSize: 11, marginTop: 4 }}>
+                          Evidence IDs: {cl.evidence_event_ids.join(", ") || "none"}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="card">
+                  <div className="card-header">
+                    <h3 className="card-title">Reconstructed Timeline</h3>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {latestInv.timeline.map((t, i) => (
+                      <div
+                        key={i}
+                        style={{
+                          paddingBottom: 10,
+                          borderBottom: "1px solid var(--border-hairline)",
+                        }}
+                      >
+                        <div className="mono subtle" style={{ fontSize: 11 }}>
+                          {t.timestamp} · {t.event_id}
+                        </div>
+                        <div>{t.summary}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid-2">
+                <div className="card">
+                  <div className="card-header">
+                    <h3 className="card-title">Reasoning Steps</h3>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {latestInv.reasoning_steps.map((r, i) => (
+                      <div key={i} className="code-block">
+                        <strong>{r.step}:</strong> {r.detail}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="card">
+                  <div className="card-header">
+                    <h3 className="card-title">Tool Trace</h3>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {latestInv.tool_trace.map((tr, i) => (
+                      <div key={i} className="code-block">
+                        {tr.tool}({JSON.stringify(tr.args)}) returned {tr.returned_count} rows
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="card">
+              <p className="muted" style={{ margin: 0 }}>
+                No AI investigation run yet. Click "Run AI Investigation" above to analyze events.
+              </p>
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {detail && tab === "events" ? (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Provider</th>
+                <th>Type</th>
+                <th>Actor / IP</th>
+                <th>Message</th>
+              </tr>
+            </thead>
+            <tbody>
+              {detail.events.map((ev) => (
+                <tr key={ev.id}>
+                  <td className="mono" style={{ fontSize: 12 }}>
+                    {new Date(ev.event_time).toLocaleString()}
+                  </td>
+                  <td>
+                    <span className="badge">{ev.source_provider}</span>
+                  </td>
+                  <td className="mono" style={{ fontSize: 12 }}>
+                    {ev.event_type}
+                  </td>
+                  <td className="mono" style={{ fontSize: 12 }}>
+                    {ev.actor_email || ev.src_ip || ev.device_id || "n/a"}
+                  </td>
+                  <td>{ev.message}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
+      {detail && tab === "actions" ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {detail.actions.length === 0 ? (
+            <div className="card">
+              <p className="muted" style={{ margin: 0 }}>
+                No containment actions requested for this case.
+              </p>
+            </div>
+          ) : (
+            detail.actions.map((act) => (
+              <div key={act.id} className="card">
+                <div className="card-header">
+                  <div>
+                    <div className="card-title">
+                      {act.action_type} on <span className="mono">{act.target}</span>
+                    </div>
+                    <div className="card-subtitle">
+                      Policy snapshot: {act.policy_mode_snapshot} · Requested by {act.requested_by}
+                    </div>
+                  </div>
+                  <StatusDot
+                    tone={
+                      act.status === "executed" || act.status === "approved"
+                        ? "emerald"
+                        : act.status === "rejected"
+                        ? "red"
+                        : "amber"
+                    }
+                    label={act.status}
+                  />
+                </div>
+                <p style={{ margin: "0 0 12px" }}>{act.reason}</p>
+                {act.status === "pending" ? (
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                    <input
+                      className="input"
+                      style={{ flex: 1, minWidth: 220 }}
+                      placeholder="Decision note..."
+                      value={actionNotes[act.id] || ""}
+                      onChange={(e) =>
+                        setActionNotes((prev) => ({ ...prev, [act.id]: e.target.value }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      onClick={() => decideAction(act.id, "reject")}
+                      disabled={busy}
+                    >
+                      Reject
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => decideAction(act.id, "approve")}
+                      disabled={busy}
+                    >
+                      Approve
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ))
+          )}
+        </div>
+      ) : null}
+
+      {detail && tab === "notes" ? (
+        <div className="grid-2">
+          <div className="card">
+            <div className="card-header">
+              <h3 className="card-title">Case Comments</h3>
+            </div>
+            <form onSubmit={submitComment} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <textarea
+                className="textarea"
+                placeholder="Add triage note or client update..."
+                value={commentBody}
+                onChange={(e) => setCommentBody(e.target.value)}
+                required
+              />
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+                <input
+                  type="checkbox"
+                  checked={commentVisible}
+                  onChange={(e) => setCommentVisible(e.target.checked)}
+                />
+                Visible in Client Portal
+              </label>
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                Post Comment
+              </button>
+            </form>
+
+            <SectionRule label="History" />
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }}>
+              {detail.comments.map((cm) => (
+                <div key={cm.id} className="code-block">
+                  <div className="subtle" style={{ marginBottom: 4 }}>
+                    {cm.author_email} · {cm.is_client_visible ? "Client-visible" : "Internal"} ·{" "}
+                    {new Date(cm.created_at).toLocaleString()}
+                  </div>
+                  <div>{cm.body}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="card">
+            <div className="card-header">
+              <h3 className="card-title">Technician Verdict Feedback</h3>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <input
                 className="input"
+                placeholder="Corrected verdict (if disagreeing)..."
+                value={correctedVerdict}
+                onChange={(e) => setCorrectedVerdict(e.target.value)}
+              />
+              <textarea
+                className="textarea"
+                placeholder="Feedback note for AI accuracy tracking..."
                 value={feedbackNote}
                 onChange={(e) => setFeedbackNote(e.target.value)}
-                placeholder="Optional note on AI verdict accuracy..."
               />
-              <div className="inline-controls">
+              <div style={{ display: "flex", gap: 8 }}>
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => void submitFeedback("agree")}
+                  onClick={() => submitFeedback("agree")}
                   disabled={busy}
                 >
                   Agree with AI
@@ -405,62 +582,26 @@ export function CaseDetailPage() {
                 <button
                   type="button"
                   className="btn btn-danger"
-                  onClick={() => void submitFeedback("disagree")}
+                  onClick={() => submitFeedback("disagree")}
                   disabled={busy}
                 >
                   Disagree
                 </button>
               </div>
-              {feedback.length > 0 && (
-                <div style={{ fontSize: "0.84rem", color: "var(--text-muted)" }}>
-                  Recorded feedback: {feedback.map((f) => f.decision).join(", ")}
-                </div>
-              )}
-            </section>
-          )}
+            </div>
 
-          <section className="card form-stack">
-            <h2>Case Comments ({comments.length})</h2>
-            {comments.map((cm) => (
-              <div key={cm.id} className="banner">
-                <div
-                  className="inline-controls"
-                  style={{ justifyContent: "space-between", fontSize: "0.78rem" }}
-                >
-                  <strong>{cm.author_email}</strong>
-                  <span className="badge badge-medium">
-                    {cm.is_client_visible ? "Client Visible" : "MSP Internal"}
-                  </span>
+            <SectionRule label="Recorded Feedback" />
+            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
+              {detail.feedback.map((fb) => (
+                <div key={fb.id} className="code-block">
+                  <strong>{fb.decision}</strong>
+                  {fb.corrected_verdict ? ` (${fb.corrected_verdict})` : ""}: {fb.note || "No note"}
                 </div>
-                <div style={{ marginTop: "0.3rem" }}>{cm.body}</div>
-              </div>
-            ))}
-            <form onSubmit={submitComment} className="form-stack">
-              <textarea
-                className="textarea"
-                style={{ minHeight: "72px" }}
-                value={commentBody}
-                onChange={(e) => setCommentBody(e.target.value)}
-                placeholder="Add investigation note or client update..."
-                required
-              />
-              {isMsp && (
-                <label className="inline-controls" style={{ fontSize: "0.85rem" }}>
-                  <input
-                    type="checkbox"
-                    checked={clientVisible}
-                    onChange={(e) => setClientVisible(e.target.checked)}
-                  />
-                  Visible in Client Portal
-                </label>
-              )}
-              <button type="submit" className="btn btn-primary" disabled={busy}>
-                Post Comment
-              </button>
-            </form>
-          </section>
+              ))}
+            </div>
+          </div>
         </div>
-      </div>
-    </div>
+      ) : null}
+    </Layout>
   );
 }

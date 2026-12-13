@@ -1,159 +1,183 @@
 import { useEffect, useState } from "react";
 import { apiRequest, ClientItem, ClientPolicy } from "../api/client";
-import { SectionRule } from "../components/SecurityWidgets";
-import { useAuth } from "../context/AuthContext";
+import { Layout } from "../components/Layout";
+import { ClientAvatar, StatusDot } from "../components/SecurityWidgets";
+
+const ACTION_LABELS: Record<ClientPolicy["action_type"], string> = {
+  end_sessions: "Revoke Active Sessions",
+  block_signin: "Block Account Sign-In",
+  disable_mail_rule: "Disable Suspicious Mail Rule",
+  isolate_device: "Isolate Endpoint Device",
+};
 
 export function ClientPoliciesPage() {
-  const { user } = useAuth();
-  const isAdmin = user?.role === "msp_admin";
-
   const [clients, setClients] = useState<ClientItem[]>([]);
   const [selectedClientId, setSelectedClientId] = useState("");
   const [policies, setPolicies] = useState<ClientPolicy[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
-    const init = async () => {
-      try {
-        const cls = await apiRequest<ClientItem[]>("/clients");
-        setClients(cls);
-        if (cls.length > 0) setSelectedClientId(cls[0].id);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load clients");
-      } finally {
-        setLoading(false);
-      }
-    };
-    void init();
+    apiRequest<ClientItem[]>("/clients")
+      .then((res) => {
+        setClients(res);
+        if (res.length > 0) setSelectedClientId(res[0].id);
+      })
+      .catch((err) =>
+        setBanner({
+          kind: "error",
+          text: err instanceof Error ? err.message : "Failed to load clients",
+        })
+      );
   }, []);
 
   useEffect(() => {
     if (!selectedClientId) return;
-    setLoading(true);
-    setError(null);
-    void apiRequest<ClientPolicy[]>(`/clients/${selectedClientId}/policies`)
+    apiRequest<ClientPolicy[]>(`/clients/${selectedClientId}/policies`)
       .then(setPolicies)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load policies"))
-      .finally(() => setLoading(false));
+      .catch((err) =>
+        setBanner({
+          kind: "error",
+          text: err instanceof Error ? err.message : "Failed to load policies",
+        })
+      );
   }, [selectedClientId]);
 
   const updateMode = async (
     actionType: ClientPolicy["action_type"],
-    mode: ClientPolicy["mode"],
+    mode: ClientPolicy["mode"]
   ) => {
-    setError(null);
-    setSavedNotice(null);
+    if (!selectedClientId) return;
+    setBusyAction(actionType);
+    setBanner(null);
     try {
       const updated = await apiRequest<ClientPolicy>(
         `/clients/${selectedClientId}/policies/${actionType}`,
-        { method: "PATCH", body: JSON.stringify({ mode }) },
+        {
+          method: "PATCH",
+          body: JSON.stringify({ mode }),
+        }
       );
-      setPolicies((prev) => prev.map((p) => (p.action_type === actionType ? updated : p)));
-      setSavedNotice(`Updated ${actionType} to ${mode}.`);
+      setPolicies((prev) =>
+        prev.map((p) => (p.action_type === actionType ? updated : p))
+      );
+      setBanner({
+        kind: "success",
+        text: `Updated ${ACTION_LABELS[actionType]} to ${mode}.`,
+      });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Policy update failed");
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Failed to update policy",
+      });
+    } finally {
+      setBusyAction(null);
     }
   };
 
+  const activeClient = clients.find((c) => c.id === selectedClientId);
+
   return (
-    <div className="form-stack">
+    <Layout>
       <div className="page-header">
         <div>
-          <h1>Client Response Policies</h1>
+          <h1 className="page-title">Tenant Containment Policies</h1>
           <p className="page-subtitle">
-            Set autonomy per client and per containment action. Protected VIP accounts automatically
-            downgrade from automatic to human approval.
+            Per-tenant execution guardrails controlling automatic vs approval-gated actions.
           </p>
         </div>
-        <select
-          aria-label="Select client"
-          className="select"
-          style={{ width: "280px" }}
-          value={selectedClientId}
-          onChange={(e) => setSelectedClientId(e.target.value)}
-        >
-          {clients.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+        <div className="page-actions">
+          <select
+            className="select"
+            value={selectedClientId}
+            onChange={(e) => setSelectedClientId(e.target.value)}
+            aria-label="Select managed tenant"
+          >
+            {clients.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
-      {!isAdmin && (
-        <div className="banner">
-          Read-only view: only <span className="mono">msp_admin</span> can modify client policies.
-        </div>
-      )}
-      {savedNotice && <div className="banner">{savedNotice}</div>}
-      {error && <div className="banner banner-error">{error}</div>}
+      {banner ? <div className={`banner ${banner.kind}`}>{banner.text}</div> : null}
 
-      <SectionRule label="Action Autonomy Matrix" />
-
-      <section className="card">
-        {loading ? (
-          <p>Loading policies...</p>
-        ) : policies.length === 0 ? (
-          <p>No policies found.</p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Action</th>
-                  <th>Current Mode</th>
-                  <th>Protected Targets</th>
-                  <th>Change Policy</th>
-                </tr>
-              </thead>
-              <tbody>
-                {policies.map((p) => (
-                  <tr key={p.id}>
-                    <td className="mono">{p.action_type}</td>
-                    <td>
-                      <span
-                        className={`badge ${
-                          p.mode === "forbidden"
-                            ? "badge-blocked"
-                            : p.mode === "automatic"
-                              ? "badge-ok"
-                              : "badge-pending"
-                        }`}
-                      >
-                        {p.mode}
-                      </span>
-                    </td>
-                    <td className="mono" style={{ fontSize: "0.8rem" }}>
-                      {JSON.stringify(p.protected_targets)}
-                    </td>
-                    <td>
-                      <select
-                        aria-label={`Policy mode for ${p.action_type}`}
-                        className="select"
-                        style={{ width: "180px" }}
-                        value={p.mode}
-                        disabled={!isAdmin}
-                        onChange={(e) =>
-                          void updateMode(
-                            p.action_type,
-                            e.target.value as ClientPolicy["mode"],
-                          )
-                        }
-                      >
-                        <option value="forbidden">forbidden</option>
-                        <option value="needs_approval">needs_approval</option>
-                        <option value="automatic">automatic</option>
-                      </select>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {activeClient ? (
+        <div className="card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <ClientAvatar name={activeClient.name} />
+            <div>
+              <div style={{ fontWeight: 600 }}>{activeClient.name}</div>
+              <div className="subtle" style={{ fontSize: 12 }}>
+                {activeClient.industry} · {activeClient.country} ·{" "}
+                {activeClient.protected_user_count} protected users
+              </div>
+            </div>
           </div>
-        )}
-      </section>
-    </div>
+          {activeClient.nis2_regulated ? (
+            <span className="badge violet">NIS2 Regulated</span>
+          ) : (
+            <span className="badge">Standard</span>
+          )}
+        </div>
+      ) : null}
+
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Containment Action</th>
+              <th>Current Mode</th>
+              <th>Updated</th>
+              <th>Policy Control</th>
+            </tr>
+          </thead>
+          <tbody>
+            {policies.map((p) => (
+              <tr key={p.id}>
+                <td>
+                  <div style={{ fontWeight: 600 }}>{ACTION_LABELS[p.action_type]}</div>
+                  <div className="mono subtle" style={{ fontSize: 11 }}>
+                    {p.action_type}
+                  </div>
+                </td>
+                <td>
+                  <StatusDot
+                    tone={
+                      p.mode === "automatic"
+                        ? "emerald"
+                        : p.mode === "needs_approval"
+                        ? "amber"
+                        : "red"
+                    }
+                    label={p.mode}
+                  />
+                </td>
+                <td className="mono subtle" style={{ fontSize: 12 }}>
+                  {new Date(p.updated_at).toLocaleString()}
+                </td>
+                <td>
+                  <select
+                    className="select"
+                    value={p.mode}
+                    disabled={busyAction === p.action_type}
+                    onChange={(e) =>
+                      updateMode(p.action_type, e.target.value as ClientPolicy["mode"])
+                    }
+                    aria-label={`Policy mode for ${p.action_type}`}
+                  >
+                    <option value="forbidden">forbidden</option>
+                    <option value="needs_approval">needs_approval</option>
+                    <option value="automatic">automatic</option>
+                  </select>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Layout>
   );
 }

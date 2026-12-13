@@ -1,38 +1,43 @@
-import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { apiRequest, ClientItem, MonthlySummary, PortalIncident } from "../api/client";
-import { AccuracyRing, SectionRule, StatWidget } from "../components/SecurityWidgets";
+import { FormEvent, useEffect, useState } from "react";
+import {
+  apiRequest,
+  ClientItem,
+  MonthlySummary,
+  PortalIncident,
+} from "../api/client";
 import { useAuth } from "../context/AuthContext";
+import { Layout } from "../components/Layout";
+import {
+  KpiCell,
+  KpiStrip,
+  SectionRule,
+  StatusDot,
+} from "../components/SecurityWidgets";
 
 export function ClientPortalPage() {
   const { user, isMsp } = useAuth();
-  const canSignOff = user?.role === "client_md" || user?.role === "msp_admin";
-
   const [clients, setClients] = useState<ClientItem[]>([]);
-  const [selectedClientId, setSelectedClientId] = useState("");
+  const [clientId, setClientId] = useState(user?.client_id || "");
   const [incidents, setIncidents] = useState<PortalIncident[]>([]);
   const [summary, setSummary] = useState<MonthlySummary | null>(null);
   const [signoffNote, setSignoffNote] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [banner, setBanner] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
-    if (isMsp) {
-      void apiRequest<ClientItem[]>("/clients")
-        .then((cls) => {
-          setClients(cls);
-          if (cls.length > 0 && !selectedClientId) setSelectedClientId(cls[0].id);
-        })
-        .catch(() => {});
-    }
+    if (!isMsp) return;
+    apiRequest<ClientItem[]>("/clients")
+      .then((res) => {
+        setClients(res);
+        if (!clientId && res.length > 0) setClientId(res[0].id);
+      })
+      .catch(() => {});
   }, [isMsp]);
 
-  const loadPortal = async () => {
-    setLoading(true);
-    setError(null);
+  const loadPortal = async (cid: string) => {
+    if (!cid && isMsp) return;
+    const qs = cid ? `?client_id=${encodeURIComponent(cid)}` : "";
     try {
-      const qs = isMsp && selectedClientId ? `?client_id=${selectedClientId}` : "";
       const [incRes, sumRes] = await Promise.all([
         apiRequest<PortalIncident[]>(`/portal/incidents${qs}`),
         apiRequest<MonthlySummary>(`/portal/monthly-summary${qs}`),
@@ -40,178 +45,208 @@ export function ClientPortalPage() {
       setIncidents(incRes);
       setSummary(sumRes);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load client portal");
-    } finally {
-      setLoading(false);
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Failed to load portal data",
+      });
     }
   };
 
   useEffect(() => {
-    if (!isMsp || selectedClientId) {
-      void loadPortal();
+    if (clientId || !isMsp) {
+      loadPortal(clientId);
     }
-  }, [isMsp, selectedClientId]);
+  }, [clientId, isMsp]);
 
-  const submitSignoff = async () => {
-    setError(null);
-    setNotice(null);
+  const handleSignoff = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!summary) return;
+    setBusy(true);
+    setBanner(null);
     try {
       await apiRequest("/portal/monthly-summary/sign-off", {
         method: "POST",
         body: JSON.stringify({
-          client_id: isMsp ? selectedClientId : undefined,
-          period_month: summary?.period_month,
-          note: signoffNote,
+          client_id: summary.client_id,
+          period_month: summary.period_month,
+          note: signoffNote.trim() || "Monthly security posture reviewed and acknowledged.",
         }),
       });
-      setNotice("Monthly security summary signed off.");
-      await loadPortal();
+      setSignoffNote("");
+      setBanner({ kind: "success", text: "Monthly executive sign-off recorded." });
+      await loadPortal(summary.client_id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign-off failed");
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Sign-off failed",
+      });
+    } finally {
+      setBusy(false);
     }
   };
 
-  const resolutionRate =
-    summary && summary.total_incidents > 0
-      ? (summary.contained_or_resolved / summary.total_incidents) * 100
-      : 100;
+  const canSignOff = user?.role === "client_md" || user?.role === "msp_admin";
 
   return (
-    <div className="form-stack">
+    <Layout>
       <div className="page-header">
         <div>
-          <h1>Client Security Portal</h1>
+          <h1 className="page-title">
+            {summary ? `${summary.client_name} Portal` : "Client Executive Portal"}
+          </h1>
           <p className="page-subtitle">
-            Plain-language incident status and monthly executive oversight for your company.
+            Plain-language incident visibility, containment assurance, and monthly NIS2 sign-off.
           </p>
         </div>
-        {isMsp && clients.length > 0 && (
-          <select
-            aria-label="Preview client portal"
-            className="select"
-            style={{ width: "280px" }}
-            value={selectedClientId}
-            onChange={(e) => setSelectedClientId(e.target.value)}
-          >
-            {clients.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        )}
+
+        {isMsp && clients.length > 0 ? (
+          <div className="page-actions">
+            <select
+              className="select"
+              value={clientId}
+              onChange={(e) => setClientId(e.target.value)}
+              aria-label="Preview client portal"
+            >
+              {clients.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
       </div>
 
-      {notice && <div className="banner">{notice}</div>}
-      {error && <div className="banner banner-error">{error}</div>}
+      {banner ? <div className={`banner ${banner.kind}`}>{banner.text}</div> : null}
 
-      {loading && !summary ? (
-        <div className="card">Loading client portal...</div>
-      ) : (
-        <>
-          {summary && (
-            <>
-              <div className="hero-metrics-row">
-                <AccuracyRing
-                  percent={resolutionRate}
-                  label="Handled"
-                  sublabel={`${summary.contained_or_resolved} of ${summary.total_incidents} contained or resolved`}
-                />
+      {summary ? (
+        <KpiStrip>
+          <KpiCell
+            label="Monthly Incidents"
+            value={summary.total_incidents}
+            sub={`Period ${summary.period_month}`}
+          />
+          <KpiCell
+            label="Critical or High"
+            value={summary.critical_or_high}
+            deltaTone={summary.critical_or_high > 0 ? "negative" : "positive"}
+            sub="High-severity events"
+          />
+          <KpiCell
+            label="Contained / Resolved"
+            value={summary.contained_or_resolved}
+            deltaTone="positive"
+            sub={`${summary.actions_executed_simulated} containment actions`}
+          />
+          <KpiCell
+            label="NIS2 Reportable"
+            value={summary.reportable_incidents}
+            sub="Tracked regulatory notices"
+          />
+        </KpiStrip>
+      ) : null}
 
-                <section className="card form-stack">
-                  <div className="inline-controls" style={{ justifyContent: "space-between" }}>
-                    <h2 style={{ margin: 0 }}>
-                      Monthly Summary: {summary.client_name} ({summary.period_month})
-                    </h2>
-                    {summary.signoff ? (
-                      <span className="badge badge-ok">
-                        Signed off by {summary.signoff.signed_off_email}
-                      </span>
-                    ) : (
-                      <span className="badge badge-pending">Pending MD Sign-off</span>
-                    )}
-                  </div>
+      {summary ? (
+        <div className="card">
+          <div className="card-header">
+            <div>
+              <h2 className="card-title">Monthly Management Sign-Off ({summary.period_month})</h2>
+              <p className="card-subtitle">
+                NIS2 accountability attestation for {summary.client_name}.
+              </p>
+            </div>
+            <StatusDot
+              tone={summary.signoff ? "emerald" : "amber"}
+              label={summary.signoff ? "Signed Off" : "Awaiting Sign-Off"}
+            />
+          </div>
 
-                  <div className="kpi-grid">
-                    <StatWidget label="Total Incidents" value={summary.total_incidents} />
-                    <StatWidget
-                      label="Critical / High"
-                      value={summary.critical_or_high}
-                      tone={summary.critical_or_high > 0 ? "high" : "ok"}
-                    />
-                    <StatWidget
-                      label="Contained / Resolved"
-                      value={summary.contained_or_resolved}
-                      tone="ok"
-                    />
-                    <StatWidget
-                      label="Reportable Flagged"
-                      value={summary.reportable_incidents}
-                      tone={summary.reportable_incidents > 0 ? "medium" : "default"}
-                    />
-                    <StatWidget
-                      label="Actions (Simulated)"
-                      value={summary.actions_executed_simulated}
-                    />
-                  </div>
-
-                  {canSignOff && (
-                    <>
-                      <SectionRule label="Managing Director Sign-Off" />
-                      <div className="inline-controls">
-                        <input
-                          className="input"
-                          style={{ maxWidth: "360px" }}
-                          value={signoffNote}
-                          onChange={(e) => setSignoffNote(e.target.value)}
-                          placeholder="Executive oversight note (optional)"
-                        />
-                        <button type="button" className="btn btn-primary" onClick={submitSignoff}>
-                          {summary.signoff ? "Update MD Sign-Off" : "Sign Off Monthly Summary"}
-                        </button>
-                      </div>
-                    </>
-                  )}
-                </section>
+          {summary.signoff ? (
+            <div className="banner success">
+              <div>
+                Signed off by <strong>{summary.signoff.signed_off_email}</strong> on{" "}
+                {summary.signoff.signed_off_at
+                  ? new Date(summary.signoff.signed_off_at).toLocaleString()
+                  : "n/a"}
+                {summary.signoff.note ? ` · "${summary.signoff.note}"` : ""}
               </div>
-            </>
-          )}
-
-          <SectionRule label={`Company Incidents (${incidents.length})`} />
-
-          <section className="card form-stack">
-            <h2>Plain-Language Incidents</h2>
-            <p className="section-intro">
-              Only incidents belonging to your organization are visible here. Internal SOC scratch
-              notes stay hidden.
+            </div>
+          ) : canSignOff ? (
+            <form onSubmit={handleSignoff} style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              <input
+                className="input"
+                style={{ flex: 1, minWidth: 240 }}
+                placeholder="Optional sign-off note..."
+                value={signoffNote}
+                onChange={(e) => setSignoffNote(e.target.value)}
+              />
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                {busy ? "Recording..." : "Sign Off Monthly Summary"}
+              </button>
+            </form>
+          ) : (
+            <p className="muted" style={{ margin: 0 }}>
+              Only the Managing Director (`client_md`) or MSP Admin can record the monthly sign-off.
             </p>
+          )}
+        </div>
+      ) : null}
+
+      <SectionRule label="Client-Visible Incidents" />
+
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Incident</th>
+              <th>Plain-Language Summary</th>
+              <th>Severity</th>
+              <th>Status</th>
+              <th>Actions</th>
+              <th>Updated</th>
+            </tr>
+          </thead>
+          <tbody>
+            {incidents.map((inc) => (
+              <tr key={inc.case_id}>
+                <td>
+                  <div style={{ fontWeight: 600 }}>{inc.title}</div>
+                  <div className="mono subtle" style={{ fontSize: 11 }}>
+                    {inc.case_number}
+                  </div>
+                </td>
+                <td style={{ maxWidth: 420 }}>{inc.plain_summary}</td>
+                <td>
+                  <span className={`badge ${inc.severity}`}>{inc.severity}</span>
+                </td>
+                <td>
+                  <StatusDot
+                    tone={
+                      inc.status === "contained" || inc.status === "closed"
+                        ? "emerald"
+                        : "amber"
+                    }
+                    label={inc.status}
+                  />
+                </td>
+                <td className="mono" style={{ fontSize: 12 }}>
+                  {inc.actions_executed} exec / {inc.actions_pending} pend
+                </td>
+                <td className="mono subtle" style={{ fontSize: 12 }}>
+                  {new Date(inc.last_event_at).toLocaleString()}
+                </td>
+              </tr>
+            ))}
             {incidents.length === 0 ? (
-              <p>No security incidents recorded for this organization.</p>
-            ) : (
-              incidents.map((inc) => (
-                <div key={inc.case_id} className="banner form-stack">
-                  <div className="inline-controls" style={{ justifyContent: "space-between" }}>
-                    <div className="inline-controls">
-                      <span className="mono">{inc.case_number}</span>
-                      <span className={`badge badge-${inc.severity}`}>{inc.severity}</span>
-                      <span className="badge badge-medium">{inc.status}</span>
-                    </div>
-                    <Link to={`/cases/${inc.case_id}`} className="btn">
-                      Inspect Details
-                    </Link>
-                  </div>
-                  <strong>{inc.title}</strong>
-                  <div>{inc.plain_summary}</div>
-                  <div className="mono" style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-                    Simulated actions executed: {inc.actions_executed} | Pending approval:{" "}
-                    {inc.actions_pending} | Reportable: {inc.is_potentially_reportable ? "Yes" : "No"}
-                  </div>
-                </div>
-              ))
-            )}
-          </section>
-        </>
-      )}
-    </div>
+              <tr>
+                <td colSpan={6} className="muted" style={{ textAlign: "center", padding: 24 }}>
+                  No incidents recorded for this tenant.
+                </td>
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+    </Layout>
   );
 }

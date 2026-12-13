@@ -1,139 +1,195 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { ActionRequestItem, apiRequest } from "../api/client";
-import { SectionRule } from "../components/SecurityWidgets";
+import { Layout } from "../components/Layout";
+import { KpiCell, KpiStrip, StatusDot } from "../components/SecurityWidgets";
 
-const STATUS_TABS = [
-  { value: "pending_approval", label: "Pending Approval" },
-  { value: "executed_simulated", label: "Executed (Simulated)" },
-  { value: "blocked_by_policy", label: "Blocked by Policy" },
-  { value: "rejected", label: "Rejected" },
-  { value: "", label: "All Actions" },
+const APPROVAL_TABS = [
+  { key: "pending", label: "Pending" },
+  { key: "executed", label: "Executed" },
+  { key: "rejected", label: "Rejected" },
+  { key: "", label: "All" },
 ];
 
 export function ApprovalsPage() {
+  const navigate = useNavigate();
   const [items, setItems] = useState<ActionRequestItem[]>([]);
-  const [statusFilter, setStatusFilter] = useState("pending_approval");
-  const [noteById, setNoteById] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState("pending");
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 
-  const load = async () => {
-    setLoading(true);
-    setError(null);
+  const loadApprovals = async () => {
     try {
       const qs = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : "";
       const res = await apiRequest<ActionRequestItem[]>(`/approvals${qs}`);
       setItems(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load approvals");
-    } finally {
-      setLoading(false);
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : "Failed to load approvals",
+      });
     }
   };
 
   useEffect(() => {
-    void load();
+    loadApprovals();
   }, [statusFilter]);
 
-  const decide = async (id: string, decision: "approve" | "reject") => {
-    setError(null);
+  const decide = async (id: string, action: "approve" | "reject") => {
+    setBusyId(id);
+    setBanner(null);
     try {
-      await apiRequest(`/actions/${id}/${decision}`, {
+      await apiRequest(`/actions/${id}/${action}`, {
         method: "POST",
-        body: JSON.stringify({ note: noteById[id] || "" }),
+        body: JSON.stringify({ note: notes[id] || `${action}d in Approval Queue` }),
       });
-      await load();
+      setBanner({ kind: "success", text: `Containment action ${action}d.` });
+      await loadApprovals();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to process decision");
+      setBanner({
+        kind: "error",
+        text: err instanceof Error ? err.message : `Failed to ${action} action`,
+      });
+    } finally {
+      setBusyId(null);
     }
   };
 
+  const pendingCount = items.filter((i) => i.status === "pending").length;
+  const executedCount = items.filter((i) => i.status === "executed" || i.status === "approved").length;
+
   return (
-    <div className="form-stack">
+    <Layout>
       <div className="page-header">
         <div>
-          <h1>Action Approvals Queue</h1>
+          <h1 className="page-title">Containment Approvals</h1>
           <p className="page-subtitle">
-            AI never executes changes directly. All V1 response actions are simulated and require
-            human approval by default.
+            Human-in-the-loop gate for identity, endpoint, and mail-rule containment actions.
           </p>
         </div>
       </div>
 
-      <div className="pill-tabs" role="tablist" aria-label="Filter action status">
-        {STATUS_TABS.map((tab) => (
+      {banner ? <div className={`banner ${banner.kind}`}>{banner.text}</div> : null}
+
+      <div className="underline-tabs" role="tablist" aria-label="Approval status tabs">
+        {APPROVAL_TABS.map((t) => (
           <button
-            key={tab.value || "all"}
+            key={t.key || "all"}
             type="button"
-            className={`pill-tab ${statusFilter === tab.value ? "active" : ""}`}
-            onClick={() => setStatusFilter(tab.value)}
+            role="tab"
+            aria-selected={statusFilter === t.key}
+            className={`underline-tab ${statusFilter === t.key ? "active" : ""}`}
+            onClick={() => setStatusFilter(t.key)}
           >
-            {tab.label}
+            {t.label}
           </button>
         ))}
       </div>
 
-      <SectionRule label={`Actions (${items.length})`} />
+      <KpiStrip>
+        <KpiCell label="Visible Requests" value={items.length} sub="Current filter scope" />
+        <KpiCell
+          label="Pending Gate"
+          value={pendingCount}
+          deltaTone={pendingCount > 0 ? "negative" : "positive"}
+          delta={pendingCount > 0 ? "Action req" : "Clear"}
+          sub="Awaiting technician sign-off"
+        />
+        <KpiCell
+          label="Executed / Approved"
+          value={executedCount}
+          deltaTone="positive"
+          sub="Simulated or live containment"
+        />
+      </KpiStrip>
 
-      {error && <div className="banner banner-error">{error}</div>}
-
-      <section className="card">
-        {loading ? (
-          <p>Loading actions...</p>
-        ) : items.length === 0 ? (
-          <p>No action requests in this status.</p>
+      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        {items.length === 0 ? (
+          <div className="card">
+            <p className="muted" style={{ margin: 0 }}>
+              No action requests in this status.
+            </p>
+          </div>
         ) : (
-          <div className="form-stack">
-            {items.map((act) => (
-              <div key={act.id} className="banner form-stack">
-                <div className="inline-controls" style={{ justifyContent: "space-between" }}>
-                  <div className="inline-controls">
-                    <strong className="mono">{act.action_type}</strong>
-                    <span className="mono">{act.target}</span>
-                    <span className="badge badge-medium">SIMULATED</span>
+          items.map((item) => (
+            <div key={item.id} className="card">
+              <div className="card-header">
+                <div>
+                  <div className="card-title">
+                    {item.action_type} · <span className="mono">{item.target}</span>
                   </div>
-                  <Link to={`/cases/${act.case_id}`} className="btn">
-                    View Case
-                  </Link>
+                  <div className="card-subtitle">
+                    Policy: {item.policy_mode_snapshot} · Requested by {item.requested_by} ·{" "}
+                    {new Date(item.created_at).toLocaleString()}
+                  </div>
                 </div>
-                <div>{act.reason}</div>
-                <div className="mono" style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-                  Policy: {act.policy_mode_snapshot} | Status: {act.status} | Requested by:{" "}
-                  {act.requested_by}
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  {item.is_simulated ? <span className="badge">Simulated</span> : null}
+                  <StatusDot
+                    tone={
+                      item.status === "pending"
+                        ? "amber"
+                        : item.status === "rejected"
+                        ? "red"
+                        : "emerald"
+                    }
+                    label={item.status}
+                  />
                 </div>
-                {act.status === "pending_approval" && (
-                  <div className="inline-controls">
+              </div>
+
+              <p style={{ margin: "0 0 10px" }}>{item.reason}</p>
+              <div className="mono subtle" style={{ fontSize: 11.5, marginBottom: 12 }}>
+                Evidence IDs: {item.evidence_event_ids.join(", ") || "none"}
+              </div>
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => navigate(`/cases/${item.case_id}`)}
+                >
+                  Inspect Case
+                </button>
+                {item.status === "pending" ? (
+                  <>
                     <input
                       className="input"
-                      style={{ maxWidth: "320px" }}
-                      placeholder="Decision note (optional)"
-                      value={noteById[act.id] || ""}
+                      style={{ flex: 1, minWidth: 200 }}
+                      placeholder="Decision note..."
+                      value={notes[item.id] || ""}
                       onChange={(e) =>
-                        setNoteById((prev) => ({ ...prev, [act.id]: e.target.value }))
+                        setNotes((prev) => ({ ...prev, [item.id]: e.target.value }))
                       }
                     />
                     <button
                       type="button"
-                      className="btn btn-primary"
-                      onClick={() => void decide(act.id, "approve")}
-                    >
-                      Approve (Simulated)
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger"
-                      onClick={() => void decide(act.id, "reject")}
+                      className="btn btn-danger btn-sm"
+                      disabled={busyId === item.id}
+                      onClick={() => decide(item.id, "reject")}
                     >
                       Reject
                     </button>
-                  </div>
-                )}
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={busyId === item.id}
+                      onClick={() => decide(item.id, "approve")}
+                    >
+                      Approve
+                    </button>
+                  </>
+                ) : item.decision_note ? (
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    Note: {item.decision_note}
+                  </span>
+                ) : null}
               </div>
-            ))}
-          </div>
+            </div>
+          ))
         )}
-      </section>
-    </div>
+      </div>
+    </Layout>
   );
 }

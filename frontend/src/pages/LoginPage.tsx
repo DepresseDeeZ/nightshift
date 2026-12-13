@@ -1,34 +1,34 @@
-import React, { useState } from "react";
+import { FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { RadarEmblem, SectionRule } from "../components/SecurityWidgets";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import {
+  NavIcon,
+  RadarEmblem,
+  StatusDot,
+  ThreatGlobeWidget,
+} from "../components/SecurityWidgets";
 
-const DEMO_ACCOUNTS = [
+const DEMO_USERS = [
   {
-    label: "MSP Admin (MFA)",
+    label: "MSP Admin",
     email: "admin@nightshift.example",
-    note: "TOTP secret: JBSWY3DPEHPK3PXP",
+    note: "MFA enabled",
   },
   {
-    label: "MSP Technician (MFA)",
+    label: "MSP Tech",
     email: "tech@nightshift.example",
-    note: "TOTP secret: JBSWY3DPEHPK3PXQ",
+    note: "MFA enabled",
   },
   {
-    label: "Mittelbau IT Lead",
+    label: "Mittelbau IT",
     email: "it-lead@mittelbau.example",
-    note: "Direct login (client scope)",
+    note: "Client portal",
   },
   {
-    label: "Mittelbau Managing Director",
+    label: "Mittelbau MD",
     email: "md@mittelbau.example",
-    note: "Direct login (monthly sign-off)",
-  },
-  {
-    label: "Suedwind IT Lead",
-    email: "it-lead@suedwind.example",
-    note: "Direct login (client scope)",
+    note: "Monthly sign-off",
   },
 ];
 
@@ -37,163 +37,117 @@ export function LoginPage() {
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
 
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [mfaToken, setMfaToken] = useState<string | null>(null);
-  const [mfaCode, setMfaCode] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [email, setEmail] = useState("admin@nightshift.example");
+  const [password, setPassword] = useState("NightShift-Demo-2026!");
+  const [challengeToken, setChallengeToken] = useState("");
+  const [totpCode, setTotpCode] = useState("");
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handleLogin = async (e: FormEvent) => {
     e.preventDefault();
-    setError(null);
+    setError("");
     setLoading(true);
     try {
-      const res = await login(email, password);
+      const res = await login(email.trim(), password);
       if (res.mfa_required && res.mfa_token) {
-        setMfaToken(res.mfa_token);
-      } else if (res.user) {
-        const isMsp = res.user.role === "msp_admin" || res.user.role === "msp_technician";
-        navigate(isMsp ? "/" : "/portal");
+        setChallengeToken(res.mfa_token);
+      } else {
+        navigate("/overview");
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign in failed");
+      setError(err instanceof Error ? err.message : "Authentication failed");
     } finally {
       setLoading(false);
     }
   };
 
-  const handleMfa = async (e: React.FormEvent) => {
+  const handleMfa = async (e: FormEvent) => {
     e.preventDefault();
-    if (!mfaToken) return;
-    setError(null);
+    setError("");
     setLoading(true);
     try {
-      await verifyMfa(mfaToken, mfaCode);
-      navigate("/");
+      await verifyMfa(challengeToken, totpCode.trim());
+      navigate("/overview");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Invalid MFA code");
+      setError(err instanceof Error ? err.message : "Invalid verification code");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="login-page">
-      <div className="login-split">
-        <section className="card login-brand-panel">
-          <div className="form-stack">
-            <div className="inline-controls" style={{ justifyContent: "space-between" }}>
-              <div className="inline-controls" style={{ gap: "0.65rem" }}>
-                <RadarEmblem size={40} />
-                <div>
-                  <div className="brand-title" style={{ fontSize: "1.25rem" }}>
-                    NightShift SOC
-                  </div>
-                  <div className="brand-sub">European MSP Security Operations</div>
-                </div>
-              </div>
-              <span className="badge badge-ok">24/7 Watch</span>
-            </div>
+    <div className="login-split">
+      <section className="login-hero">
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div className="brand-lockup">
+            <RadarEmblem size={24} />
+            <span className="brand-name" style={{ fontSize: 17 }}>
+              NightShift
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={toggleTheme}
+            aria-label="Toggle color theme"
+          >
+            <NavIcon name={theme === "dark" ? "sun" : "moon"} size={14} />
+            <span>{theme === "dark" ? "Light" : "Dark"}</span>
+          </button>
+        </div>
 
-            <SectionRule label="Built for Clarity" />
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <StatusDot tone="emerald" label="24/7 Autonomous Triage · NIS2 Ready" />
+          <h1 className="page-title" style={{ fontSize: 34, maxWidth: 460 }}>
+            Monochrome precision for overnight MSP security operations.
+          </h1>
+          <p className="muted" style={{ maxWidth: 460, margin: 0, fontSize: 14 }}>
+            Evidence-grounded alert correlation, bounded containment approvals, and
+            audit-ready 24h/72h NIS2 reporting across every managed tenant.
+          </p>
+        </div>
 
-            <h1 style={{ margin: 0, fontSize: "1.55rem", lineHeight: 1.25 }}>
-              Every alert investigated with verifiable evidence before you wake up.
-            </h1>
+        <div className="card" style={{ padding: 16 }}>
+          <ThreatGlobeWidget
+            tags={[
+              {
+                label: "DACH Tenants",
+                value: "Online",
+                tone: "emerald",
+                style: { top: 18, right: 16 },
+              },
+              {
+                label: "Guardrails",
+                value: "Active",
+                tone: "violet",
+                style: { bottom: 22, left: 14 },
+              },
+            ]}
+          />
+        </div>
+      </section>
 
-            <div className="form-stack" style={{ fontSize: "0.9rem", color: "var(--text-muted)" }}>
-              <div>
-                <strong style={{ color: "var(--text-primary)" }}>
-                  1. Strict Client Separation
-                </strong>
-                <div>
-                  Every company is isolated inside PostgreSQL Row-Level Security so client data
-                  never crosses boundaries.
-                </div>
-              </div>
-              <div>
-                <strong style={{ color: "var(--text-primary)" }}>
-                  2. Evidence-Linked AI Triage
-                </strong>
-                <div>
-                  Read-only investigation agents cite exact event IDs and resist instructions
-                  hidden in logs or emails.
-                </div>
-              </div>
-              <div>
-                <strong style={{ color: "var(--text-primary)" }}>
-                  3. Human Approval & NIS2 Drafts
-                </strong>
-                <div>
-                  Containment actions follow per-client rules, and 24h / 72h / 1-month BSIG drafts
-                  stay under human control.
-                </div>
-              </div>
-            </div>
+      <section className="login-form-pane">
+        <div className="login-card">
+          <div>
+            <h2 className="card-title" style={{ fontSize: 18 }}>
+              {challengeToken ? "Two-Factor Verification" : "Sign in to NightShift"}
+            </h2>
+            <p className="card-subtitle">
+              {challengeToken
+                ? "Enter the 6-digit TOTP code from your authenticator app."
+                : "Use your MSP or client portal credentials to continue."}
+            </p>
           </div>
 
-          <div className="banner" style={{ fontSize: "0.8rem" }}>
-            All V1 containment actions are simulated. Nothing is auto-submitted to regulators.
-          </div>
-        </section>
+          {error ? <div className="banner error">{error}</div> : null}
 
-        <section className="login-card card form-stack">
-          <div className="inline-controls" style={{ justifyContent: "space-between" }}>
-            <div>
-              <h2 style={{ margin: 0 }}>Sign In</h2>
-              <p className="page-subtitle">Access your MSP watch desk or client portal.</p>
-            </div>
-            <button type="button" className="btn" onClick={toggleTheme}>
-              {theme === "dark" ? "Light Mode" : "Dark Mode"}
-            </button>
-          </div>
-
-          <SectionRule />
-
-          {error && <div className="banner banner-error">{error}</div>}
-
-          {mfaToken ? (
-            <form onSubmit={handleMfa} className="form-stack">
-              <div className="banner">
-                Enter the 6-digit TOTP code from your authenticator app or a recovery code.
-              </div>
-              <div>
-                <label htmlFor="mfa-code" className="field-label">
-                  Verification Code
-                </label>
-                <input
-                  id="mfa-code"
-                  className="input mono"
-                  value={mfaCode}
-                  onChange={(e) => setMfaCode(e.target.value)}
-                  placeholder="123456"
-                  required
-                  autoFocus
-                />
-              </div>
-              <div className="inline-controls">
-                <button type="submit" className="btn btn-primary" disabled={loading}>
-                  {loading ? "Verifying..." : "Verify & Sign In"}
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    setMfaToken(null);
-                    setMfaCode("");
-                    setError(null);
-                  }}
-                >
-                  Back
-                </button>
-              </div>
-            </form>
-          ) : (
-            <form onSubmit={handleLogin} className="form-stack">
-              <div>
-                <label htmlFor="login-email" className="field-label">
-                  Work Email
+          {!challengeToken ? (
+            <form onSubmit={handleLogin} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <div className="field">
+                <label className="field-label" htmlFor="login-email">
+                  Work email
                 </label>
                 <input
                   id="login-email"
@@ -201,12 +155,13 @@ export function LoginPage() {
                   className="input"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@nightshift.example"
                   required
+                  autoComplete="email"
                 />
               </div>
-              <div>
-                <label htmlFor="login-password" className="field-label">
+
+              <div className="field">
+                <label className="field-label" htmlFor="login-password">
                   Password
                 </label>
                 <input
@@ -216,52 +171,79 @@ export function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
+                  autoComplete="current-password"
                 />
               </div>
+
               <button type="submit" className="btn btn-primary" disabled={loading}>
-                {loading ? "Signing in..." : "Sign In"}
+                {loading ? "Signing in..." : "Continue"}
               </button>
+
+              <div style={{ paddingTop: 8, borderTop: "1px solid var(--border-hairline)" }}>
+                <div className="nav-group-label" style={{ padding: "0 0 8px" }}>
+                  Quick Demo Accounts
+                </div>
+                <div className="demo-chip-grid">
+                  {DEMO_USERS.map((d) => (
+                    <button
+                      key={d.email}
+                      type="button"
+                      className="demo-chip"
+                      onClick={() => {
+                        setEmail(d.email);
+                        setPassword("NightShift-Demo-2026!");
+                      }}
+                    >
+                      <span style={{ fontWeight: 600, fontSize: 12 }}>{d.label}</span>
+                      <span className="subtle" style={{ fontSize: 11 }}>
+                        {d.note}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={handleMfa} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              <div className="field">
+                <label className="field-label" htmlFor="login-totp">
+                  TOTP Code
+                </label>
+                <input
+                  id="login-totp"
+                  className="input mono"
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value)}
+                  placeholder="123456"
+                  required
+                  autoFocus
+                />
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setChallengeToken("");
+                    setTotpCode("");
+                    setError("");
+                  }}
+                >
+                  Back
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ flex: 1 }}
+                  disabled={loading}
+                >
+                  {loading ? "Verifying..." : "Verify TOTP"}
+                </button>
+              </div>
             </form>
           )}
-
-          <SectionRule label="Demo Accounts" />
-
-          <details>
-            <summary style={{ fontWeight: 600, fontSize: "0.86rem" }}>
-              Local Demo Credentials (Dev Only)
-            </summary>
-            <div className="form-stack" style={{ marginTop: "0.65rem", fontSize: "0.82rem" }}>
-              <div>
-                Shared demo password: <code className="mono">NightShift-Demo-2026!</code>
-              </div>
-              {DEMO_ACCOUNTS.map((acc) => (
-                <div
-                  key={acc.email}
-                  className="inline-controls"
-                  style={{ justifyContent: "space-between" }}
-                >
-                  <div>
-                    <strong>{acc.label}</strong>
-                    <div className="mono" style={{ color: "var(--text-muted)" }}>
-                      {acc.email} ({acc.note})
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn"
-                    onClick={() => {
-                      setEmail(acc.email);
-                      setPassword("NightShift-Demo-2026!");
-                    }}
-                  >
-                    Fill
-                  </button>
-                </div>
-              ))}
-            </div>
-          </details>
-        </section>
-      </div>
+        </div>
+      </section>
     </div>
   );
 }

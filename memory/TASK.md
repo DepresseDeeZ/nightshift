@@ -1,9 +1,8 @@
 # Current Task
 
-- **Current Phase:** Step 1 — Repository setup + Architecture & Data Model Proposal.
+- **Current Phase:** Phase 1 Complete — Ready for Phase 2 upon user confirmation.
 - **Completed:**
-  - Created local workspace at `C:\Users\UMANG\.gemini\antigravity\scratch\nightshift`.
-  - Added `.gitignore`, `README.md`, `AGENTS.md`, `memory/PROJECT.md`, `memory/DECISIONS.md`, `memory/TASK.md`, and `.claude/napkin.md`.
+  - Initialized `DepresseDeeZ/nightshift` on GitHub (`main`).
+  - Built Phase 1: Docker Compose (`postgres:16-alpine` + `api`), `nightshift_app` (`NOSUPERUSER`, `NOBYPASSRLS`) + `FORCE ROW LEVEL SECURITY` across all 6 tables, append-only `audit_logs` trigger, Argon2id + Fernet-encrypted TOTP MFA + recovery codes, rotating refresh sessions with reuse detection, RBAC, rate limiting, 3-client demo seed, and 11 passing pytest tests + ruff lint.
 - **Next:**
-  - Publish `DepresseDeeZ/nightshift` on GitHub.
-  - Present Step 1 deliverables (5-line restatement, assumptions, 5 questions, folder structure, data model) and wait for user OK before starting Phase 1.
+  - Await user confirmation to push Phase 1 to `origin/main` and proceed to Phase 2 (OCSF ingestion, common schema, 3-client simulator).

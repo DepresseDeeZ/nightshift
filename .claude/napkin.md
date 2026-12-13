@@ -9,6 +9,8 @@
 ## Execution & Validation (Highest Priority)
 1. **[2026-12-13] PostgreSQL RLS requires non-superuser role**
    Do instead: Run migrations as table owner, and execute all application queries as `nightshift_app` (`NOBYPASSRLS`) with `FORCE ROW LEVEL SECURITY` and per-transaction `SET LOCAL`.
+2. **[2026-12-13] Explicit UUID casts in `SECURITY DEFINER` SQL calls & `.example` emails**
+   Do instead: Use `CAST(:param AS uuid)` when passing UUID strings to PostgreSQL `SECURITY DEFINER` functions, and use `.example` (never `.test` or `.local`) in test/seed emails so `email-validator` accepts them.
 
 ## Shell & Command Reliability
 1. **[2026-12-13] Windows PowerShell 5.1 syntax & CLI paths**

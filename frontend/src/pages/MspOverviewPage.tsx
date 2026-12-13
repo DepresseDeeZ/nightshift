@@ -1,9 +1,19 @@
-import { useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { apiRequest, CaseSummary, MspOverview } from "@/api/client";
+import { apiRequest, CaseSummary, ClientItem, MspOverview } from "@/api/client";
+import { useAuth } from "@/context/AuthContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
@@ -23,8 +33,20 @@ import {
 
 type TenantTab = "all" | "attention" | "nis2";
 
+function toSlug(value: string): string {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 100);
+}
+
 export function MspOverviewPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isAdmin = user?.role === "msp_admin";
+
   const [data, setData] = useState<MspOverview | null>(null);
   const [cases, setCases] = useState<CaseSummary[]>([]);
   const [tab, setTab] = useState<TenantTab>("all");
@@ -32,6 +54,21 @@ export function MspOverviewPage() {
   const [simRunning, setSimRunning] = useState(false);
   const [simMessage, setSimMessage] = useState("");
   const [error, setError] = useState("");
+
+  const [addOpen, setAddOpen] = useState(false);
+  const [clientName, setClientName] = useState("");
+  const [clientSlug, setClientSlug] = useState("");
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [industry, setIndustry] = useState("Manufacturing");
+  const [country, setCountry] = useState("DE");
+  const [protectedUsers, setProtectedUsers] = useState("120");
+  const [nis2Regulated, setNis2Regulated] = useState(true);
+  const [portalEmail, setPortalEmail] = useState("");
+  const [portalName, setPortalName] = useState("");
+  const [portalPassword, setPortalPassword] = useState("");
+  const [portalRole, setPortalRole] = useState<"client_it_lead" | "client_md">("client_it_lead");
+  const [creatingClient, setCreatingClient] = useState(false);
+  const [createError, setCreateError] = useState("");
 
   const loadOverview = async () => {
     setLoading(true);
@@ -80,6 +117,70 @@ export function MspOverviewPage() {
     }
   };
 
+  const resetAddForm = () => {
+    setClientName("");
+    setClientSlug("");
+    setSlugTouched(false);
+    setIndustry("Manufacturing");
+    setCountry("DE");
+    setProtectedUsers("120");
+    setNis2Regulated(true);
+    setPortalEmail("");
+    setPortalName("");
+    setPortalPassword("");
+    setPortalRole("client_it_lead");
+    setCreateError("");
+  };
+
+  const handleCreateClient = async (e: FormEvent) => {
+    e.preventDefault();
+    setCreateError("");
+    const emailTrim = portalEmail.trim();
+    if (emailTrim && portalPassword.length < 12) {
+      setCreateError("Client portal password must be at least 12 characters.");
+      return;
+    }
+
+    setCreatingClient(true);
+    try {
+      const created = await apiRequest<ClientItem>("/clients", {
+        method: "POST",
+        body: JSON.stringify({
+          name: clientName.trim(),
+          slug: clientSlug.trim(),
+          industry: industry.trim() || "Manufacturing",
+          country: country.trim().toUpperCase() || "DE",
+          protected_user_count: Math.max(1, Number.parseInt(protectedUsers, 10) || 100),
+          nis2_regulated: nis2Regulated,
+        }),
+      });
+
+      let userNote = "";
+      if (emailTrim && portalPassword) {
+        await apiRequest("/users", {
+          method: "POST",
+          body: JSON.stringify({
+            email: emailTrim,
+            full_name: portalName.trim() || `${created.name} Lead`,
+            password: portalPassword,
+            role: portalRole,
+            client_id: created.id,
+          }),
+        });
+        userNote = ` and portal user ${emailTrim}`;
+      }
+
+      setAddOpen(false);
+      resetAddForm();
+      setSimMessage(`Created client ${created.name} with 4 default policies${userNote}.`);
+      await loadOverview();
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : "Failed to create client");
+    } finally {
+      setCreatingClient(false);
+    }
+  };
+
   const clients = data?.clients || [];
   const attentionCount = clients.filter(
     (c) => c.critical_cases > 0 || c.pending_approvals > 0
@@ -113,6 +214,18 @@ export function MspOverviewPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {isAdmin ? (
+            <Button
+              variant="outline"
+              onClick={() => {
+                resetAddForm();
+                setAddOpen(true);
+              }}
+              className="min-h-10"
+            >
+              Add Client
+            </Button>
+          ) : null}
           <Button variant="outline" onClick={() => navigate("/queue")} className="min-h-10">
             Open Queue
           </Button>
@@ -346,6 +459,159 @@ export function MspOverviewPage() {
           )}
         </>
       ) : null}
+
+      <Dialog open={addOpen} onOpenChange={setAddOpen}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Add Managed Client</DialogTitle>
+            <DialogDescription>
+              Creates an isolated tenant with 4 default needs_approval containment policies.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleCreateClient} className="mt-3 flex flex-col gap-3">
+            {createError ? <ErrorBanner message={createError} /> : null}
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="new-client-name">Company Name</Label>
+                <Input
+                  id="new-client-name"
+                  value={clientName}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setClientName(val);
+                    if (!slugTouched) setClientSlug(toSlug(val));
+                  }}
+                  placeholder="Nordwerk Robotics GmbH"
+                  required
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="new-client-slug">Tenant Slug</Label>
+                <Input
+                  id="new-client-slug"
+                  className="font-mono"
+                  value={clientSlug}
+                  onChange={(e) => {
+                    setSlugTouched(true);
+                    setClientSlug(e.target.value);
+                  }}
+                  pattern="^[a-z0-9-]+$"
+                  placeholder="nordwerk-robotics"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="new-client-industry">Industry</Label>
+                <Input
+                  id="new-client-industry"
+                  value={industry}
+                  onChange={(e) => setIndustry(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="new-client-country">Country (ISO-2)</Label>
+                <Input
+                  id="new-client-country"
+                  className="font-mono uppercase"
+                  value={country}
+                  onChange={(e) => setCountry(e.target.value.slice(0, 2))}
+                  minLength={2}
+                  maxLength={2}
+                  required
+                />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="new-client-users">Protected Users</Label>
+                <Input
+                  id="new-client-users"
+                  type="number"
+                  min={1}
+                  max={100000}
+                  value={protectedUsers}
+                  onChange={(e) => setProtectedUsers(e.target.value)}
+                  required
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-xs text-foreground pt-1">
+              <input
+                type="checkbox"
+                checked={nis2Regulated}
+                onChange={(e) => setNis2Regulated(e.target.checked)}
+              />
+              NIS2 regulated entity (enables 24h and 72h reporting clocks)
+            </label>
+
+            <div className="border-t border-border pt-3 mt-1">
+              <div className="text-xs font-medium text-muted-foreground mb-2">
+                Optional Initial Client Portal User
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="new-portal-email">Portal Email</Label>
+                  <Input
+                    id="new-portal-email"
+                    type="email"
+                    value={portalEmail}
+                    onChange={(e) => setPortalEmail(e.target.value)}
+                    placeholder="it-lead@nordwerk.example"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="new-portal-name">Full Name</Label>
+                  <Input
+                    id="new-portal-name"
+                    value={portalName}
+                    onChange={(e) => setPortalName(e.target.value)}
+                    placeholder="Lukas Weber"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="new-portal-password">Initial Password (min 12 chars)</Label>
+                  <Input
+                    id="new-portal-password"
+                    type="password"
+                    value={portalPassword}
+                    onChange={(e) => setPortalPassword(e.target.value)}
+                    placeholder="Min 12 characters"
+                  />
+                </div>
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="new-portal-role">Portal Role</Label>
+                  <select
+                    id="new-portal-role"
+                    className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground"
+                    value={portalRole}
+                    onChange={(e) =>
+                      setPortalRole(e.target.value as "client_it_lead" | "client_md")
+                    }
+                  >
+                    <option value="client_it_lead">Client IT Lead</option>
+                    <option value="client_md">Client Managing Director</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3">
+              <Button variant="outline" onClick={() => setAddOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" variant="default" disabled={creatingClient}>
+                {creatingClient ? "Creating..." : "Create Client"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -100,6 +100,18 @@ def correlate_events_for_client(
             )
             .order_by(Case.last_event_at.desc())
         )
+        if existing is None and event.actor_email and rule_code != "rule_triage_event":
+            existing = db.scalar(
+                select(Case)
+                .where(
+                    Case.client_id == client_id,
+                    Case.primary_actor == event.actor_email,
+                    Case.rule_code != "rule_triage_event",
+                    Case.status.in_(("open", "investigating", "needs_human")),
+                    Case.last_event_at >= cutoff,
+                )
+                .order_by(Case.last_event_at.desc())
+            )
 
         if existing is None:
             seq_val = db.execute(text("SELECT nextval('case_number_seq')")).scalar_one()

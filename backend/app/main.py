@@ -11,6 +11,9 @@ from app.modules.auth.router import router as auth_router
 from app.modules.cases.router import router as cases_router
 from app.modules.clients.router import router as clients_router
 from app.modules.ingestion.router import router as ingestion_router
+from app.modules.metrics.router import router as metrics_router
+from app.modules.portal.router import router as portal_router
+from app.modules.reports.router import router as reports_router
 from app.modules.simulator.router import router as simulator_router
 from app.modules.users.router import router as users_router
 
@@ -52,3 +55,6 @@ app.include_router(ingestion_router, prefix="/api/v1", dependencies=api_dependen
 app.include_router(simulator_router, prefix="/api/v1", dependencies=api_dependencies)
 app.include_router(cases_router, prefix="/api/v1", dependencies=api_dependencies)
 app.include_router(actions_router, prefix="/api/v1", dependencies=api_dependencies)
+app.include_router(reports_router, prefix="/api/v1", dependencies=api_dependencies)
+app.include_router(portal_router, prefix="/api/v1", dependencies=api_dependencies)
+app.include_router(metrics_router, prefix="/api/v1", dependencies=api_dependencies)

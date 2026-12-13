@@ -1,10 +1,12 @@
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.rls import RLSContext, apply_rls_context
 from app.core.security import encrypt_totp_secret, hash_password
-from app.db.models import Client, ClientActionPolicy, User
-from app.db.session import get_owner_engine
-from app.modules.simulator.service import ensure_scenarios_seeded
+from app.db.models import Case, Client, ClientActionPolicy, User
+from app.db.session import get_owner_engine, get_session_factory
+from app.modules.ai_agent.service import investigate_case
+from app.modules.simulator.service import ensure_scenarios_seeded, run_simulator
 
 DEMO_PASSWORD = "NightShift-Demo-2026!"
 DEMO_ADMIN_TOTP_SECRET = "JBSWY3DPEHPK3PXP"
@@ -139,6 +141,45 @@ def seed_demo_data() -> None:
 
         ensure_scenarios_seeded(db)
         db.commit()
+        admin_user = db.scalar(select(User).where(User.email == "admin@nightshift.example"))
+        admin_id = admin_user.id if admin_user else None
+
+    with Session(engine) as check_db:
+        existing_cases = check_db.scalar(select(func.count()).select_from(Case)) or 0
+
+    if existing_cases == 0 and admin_id is not None:
+        with get_session_factory()() as app_db:
+            apply_rls_context(
+                app_db,
+                RLSContext(
+                    role="msp_admin",
+                    user_id=str(admin_id),
+                    client_id=None,
+                    msp_scope="all",
+                ),
+            )
+            runs = run_simulator(
+                app_db,
+                scenario_codes=None,
+                actor_user_id=admin_id,
+                actor_email="admin@nightshift.example",
+                actor_role="msp_admin",
+                ip_address="127.0.0.1",
+            )
+            seen_cases = set()
+            for r in runs:
+                cid = r["case_id"]
+                if cid and cid not in seen_cases:
+                    seen_cases.add(cid)
+                    investigate_case(
+                        app_db,
+                        case_id=cid,
+                        actor_user_id=admin_id,
+                        actor_email="admin@nightshift.example",
+                        actor_role="msp_admin",
+                        ip_address="127.0.0.1",
+                    )
+            app_db.commit()
 
     print("=== NightShift Demo Seed Complete ===")
     print(f"Demo password for all seeded accounts: {DEMO_PASSWORD}")

@@ -56,6 +56,7 @@ def clean_db_and_rate_limiter(owner_engine: Engine) -> Generator[None, None, Non
         conn.execute(
             text(
                 "TRUNCATE TABLE "
+                "monthly_signoffs, incident_reports, "
                 "action_requests, investigations, "
                 "jobs, case_feedback, case_comments, case_events, simulator_runs, "
                 "cases, simulator_scenarios, security_events, "

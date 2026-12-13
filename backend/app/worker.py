@@ -119,7 +119,11 @@ def run_worker_loop(poll_interval_seconds: float = 2.0) -> None:
     signal.signal(signal.SIGINT, _stop_handler)
     logger.info("NightShift worker started")
     while _running:
-        processed = process_one_job()
+        try:
+            processed = process_one_job()
+        except Exception as exc:
+            logger.warning("Worker poll error (waiting for DB/migrations): %s", exc)
+            processed = False
         if not processed:
             time.sleep(poll_interval_seconds)
     logger.info("NightShift worker stopped")

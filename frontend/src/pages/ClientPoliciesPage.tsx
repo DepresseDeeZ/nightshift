@@ -1,7 +1,21 @@
 import { useEffect, useState } from "react";
-import { apiRequest, ClientItem, ClientPolicy } from "../api/client";
-import { Layout } from "../components/Layout";
-import { ClientAvatar, StatusDot } from "../components/SecurityWidgets";
+import { apiRequest, ClientItem, ClientPolicy } from "@/api/client";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  EmptyState,
+  ErrorBanner,
+  StatusIndicator,
+  SuccessBanner,
+} from "@/components/SecurityWidgets";
 
 const ACTION_LABELS: Record<ClientPolicy["action_type"], string> = {
   end_sessions: "Revoke Active Sessions",
@@ -14,33 +28,27 @@ export function ClientPoliciesPage() {
   const [clients, setClients] = useState<ClientItem[]>([]);
   const [selectedClientId, setSelectedClientId] = useState("");
   const [policies, setPolicies] = useState<ClientPolicy[]>([]);
+  const [loading, setLoading] = useState(true);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [banner, setBanner] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
   useEffect(() => {
+    setLoading(true);
     apiRequest<ClientItem[]>("/clients")
       .then((res) => {
         setClients(res);
         if (res.length > 0) setSelectedClientId(res[0].id);
       })
-      .catch((err) =>
-        setBanner({
-          kind: "error",
-          text: err instanceof Error ? err.message : "Failed to load clients",
-        })
-      );
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load clients"))
+      .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
     if (!selectedClientId) return;
     apiRequest<ClientPolicy[]>(`/clients/${selectedClientId}/policies`)
       .then(setPolicies)
-      .catch((err) =>
-        setBanner({
-          kind: "error",
-          text: err instanceof Error ? err.message : "Failed to load policies",
-        })
-      );
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load policies"));
   }, [selectedClientId]);
 
   const updateMode = async (
@@ -49,7 +57,8 @@ export function ClientPoliciesPage() {
   ) => {
     if (!selectedClientId) return;
     setBusyAction(actionType);
-    setBanner(null);
+    setError("");
+    setSuccess("");
     try {
       const updated = await apiRequest<ClientPolicy>(
         `/clients/${selectedClientId}/policies/${actionType}`,
@@ -58,18 +67,10 @@ export function ClientPoliciesPage() {
           body: JSON.stringify({ mode }),
         }
       );
-      setPolicies((prev) =>
-        prev.map((p) => (p.action_type === actionType ? updated : p))
-      );
-      setBanner({
-        kind: "success",
-        text: `Updated ${ACTION_LABELS[actionType]} to ${mode}.`,
-      });
+      setPolicies((prev) => prev.map((p) => (p.action_type === actionType ? updated : p)));
+      setSuccess(`Updated ${ACTION_LABELS[actionType]} to ${mode}.`);
     } catch (err) {
-      setBanner({
-        kind: "error",
-        text: err instanceof Error ? err.message : "Failed to update policy",
-      });
+      setError(err instanceof Error ? err.message : "Failed to update policy");
     } finally {
       setBusyAction(null);
     }
@@ -78,89 +79,103 @@ export function ClientPoliciesPage() {
   const activeClient = clients.find((c) => c.id === selectedClientId);
 
   return (
-    <Layout>
-      <div className="page-header">
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="page-title">Tenant Containment Policies</h1>
-          <p className="page-subtitle">
-            Per-tenant execution guardrails controlling automatic vs approval-gated actions.
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            Client Containment Policies
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Control which containment actions run automatically, require approval, or stay blocked.
           </p>
         </div>
-        <div className="page-actions">
-          <select
-            className="select"
-            value={selectedClientId}
-            onChange={(e) => setSelectedClientId(e.target.value)}
-            aria-label="Select managed tenant"
-          >
-            {clients.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </div>
+
+        <select
+          className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground"
+          value={selectedClientId}
+          onChange={(e) => setSelectedClientId(e.target.value)}
+          aria-label="Select managed client"
+        >
+          {clients.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
       </div>
 
-      {banner ? <div className={`banner ${banner.kind}`}>{banner.text}</div> : null}
+      {error ? <ErrorBanner message={error} /> : null}
+      {success ? <SuccessBanner message={success} /> : null}
 
       {activeClient ? (
-        <div className="card" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <ClientAvatar name={activeClient.name} />
+        <Card>
+          <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
             <div>
-              <div style={{ fontWeight: 600 }}>{activeClient.name}</div>
-              <div className="subtle" style={{ fontSize: 12 }}>
+              <div className="text-sm font-semibold text-foreground">{activeClient.name}</div>
+              <div className="text-xs text-muted-foreground">
                 {activeClient.industry} · {activeClient.country} ·{" "}
                 {activeClient.protected_user_count} protected users
               </div>
             </div>
-          </div>
-          {activeClient.nis2_regulated ? (
-            <span className="badge violet">NIS2 Regulated</span>
-          ) : (
-            <span className="badge">Standard</span>
-          )}
-        </div>
+            {activeClient.nis2_regulated ? (
+              <Badge variant="default">NIS2 Regulated</Badge>
+            ) : (
+              <Badge variant="outline">Standard</Badge>
+            )}
+          </CardContent>
+        </Card>
       ) : null}
 
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Containment Action</th>
-              <th>Current Mode</th>
-              <th>Updated</th>
-              <th>Policy Control</th>
-            </tr>
-          </thead>
-          <tbody>
+      {loading ? (
+        <Card>
+          <CardContent className="p-8 text-xs text-muted-foreground">
+            Loading client policies...
+          </CardContent>
+        </Card>
+      ) : policies.length === 0 ? (
+        <EmptyState
+          title="No policies found"
+          description="Select a managed client above to configure containment rules."
+        />
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Containment Action</TableHead>
+              <TableHead>Current Mode</TableHead>
+              <TableHead>Updated</TableHead>
+              <TableHead>Mode</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {policies.map((p) => (
-              <tr key={p.id}>
-                <td>
-                  <div style={{ fontWeight: 600 }}>{ACTION_LABELS[p.action_type]}</div>
-                  <div className="mono subtle" style={{ fontSize: 11 }}>
+              <TableRow key={p.id}>
+                <TableCell>
+                  <div className="font-medium text-foreground">
+                    {ACTION_LABELS[p.action_type]}
+                  </div>
+                  <div className="font-mono text-[11px] text-muted-foreground">
                     {p.action_type}
                   </div>
-                </td>
-                <td>
-                  <StatusDot
+                </TableCell>
+                <TableCell>
+                  <StatusIndicator
                     tone={
                       p.mode === "automatic"
-                        ? "emerald"
+                        ? "success"
                         : p.mode === "needs_approval"
-                        ? "amber"
-                        : "red"
+                        ? "warning"
+                        : "critical"
                     }
                     label={p.mode}
                   />
-                </td>
-                <td className="mono subtle" style={{ fontSize: 12 }}>
+                </TableCell>
+                <TableCell className="font-mono text-xs text-muted-foreground tabular-nums">
                   {new Date(p.updated_at).toLocaleString()}
-                </td>
-                <td>
+                </TableCell>
+                <TableCell>
                   <select
-                    className="select"
+                    className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground"
                     value={p.mode}
                     disabled={busyAction === p.action_type}
                     onChange={(e) =>
@@ -172,12 +187,12 @@ export function ClientPoliciesPage() {
                     <option value="needs_approval">needs_approval</option>
                     <option value="automatic">automatic</option>
                   </select>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
-      </div>
-    </Layout>
+          </TableBody>
+        </Table>
+      )}
+    </div>
   );
 }

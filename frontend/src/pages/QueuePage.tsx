@@ -1,19 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { apiRequest, CaseSummary, ClientItem } from "../api/client";
-import { Layout } from "../components/Layout";
+import { apiRequest, CaseSummary, ClientItem } from "@/api/client";
+import { Input } from "@/components/ui/input";
 import {
-  ClientAvatar,
-  KpiCell,
-  KpiStrip,
-  StatusDot,
-} from "../components/SecurityWidgets";
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  EmptyState,
+  ErrorBanner,
+  SeverityBadge,
+  StatusIndicator,
+} from "@/components/SecurityWidgets";
 
 const STATUS_TABS = [
-  { key: "", label: "All Cases" },
+  { key: "all", label: "All" },
   { key: "open", label: "Open" },
   { key: "investigating", label: "Investigating" },
-  { key: "needs_human", label: "Needs Human" },
+  { key: "needs_human", label: "Needs human" },
   { key: "contained", label: "Contained" },
   { key: "closed", label: "Closed" },
 ];
@@ -34,7 +43,7 @@ export function QueuePage() {
 
   const updateParam = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
-    if (value) next.set(key, value);
+    if (value && value !== "all") next.set(key, value);
     else next.delete(key);
     setSearchParams(next);
   };
@@ -45,7 +54,7 @@ export function QueuePage() {
       .catch(() => {});
   }, []);
 
-  useEffect(() => {
+  const loadQueue = () => {
     setLoading(true);
     setError("");
     const qs = new URLSearchParams();
@@ -56,8 +65,12 @@ export function QueuePage() {
 
     apiRequest<CaseSummary[]>(`/cases${suffix}`)
       .then(setCases)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load queue"))
+      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load triage queue"))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadQueue();
   }, [clientId, severity, status]);
 
   const clientMap = useMemo(() => {
@@ -81,27 +94,24 @@ export function QueuePage() {
     });
   }, [cases, query, clientMap]);
 
-  const criticalCount = visibleCases.filter((c) => c.severity === "critical").length;
-  const needsHumanCount = visibleCases.filter((c) => c.status === "needs_human").length;
-  const reportableCount = visibleCases.filter((c) => c.is_potentially_reportable).length;
-
   return (
-    <Layout>
-      <div className="page-header">
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="page-title">Triage Queue</h1>
-          <p className="page-subtitle">
-            Priority-scored cases correlated from OCSF telemetry across managed tenants.
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">Triage Queue</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {visibleCases.length} case{visibleCases.length === 1 ? "" : "s"} sorted by priority score.
           </p>
         </div>
-        <div className="page-actions">
+
+        <div className="flex flex-wrap items-center gap-2">
           <select
-            className="select"
+            className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground"
             value={clientId}
             onChange={(e) => updateParam("client_id", e.target.value)}
-            aria-label="Filter by tenant"
+            aria-label="Filter by client"
           >
-            <option value="">All tenants</option>
+            <option value="">All clients</option>
             {clients.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name}
@@ -110,7 +120,7 @@ export function QueuePage() {
           </select>
 
           <select
-            className="select"
+            className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground"
             value={severity}
             onChange={(e) => updateParam("severity", e.target.value)}
             aria-label="Filter by severity"
@@ -122,129 +132,100 @@ export function QueuePage() {
             <option value="low">Low</option>
           </select>
 
-          <input
+          <Input
             type="search"
-            className="input"
             placeholder="Filter title, actor, rule..."
             value={query}
             onChange={(e) => updateParam("q", e.target.value)}
             aria-label="Filter visible cases"
+            className="w-52 text-xs"
           />
         </div>
       </div>
 
-      <div className="underline-tabs" role="tablist" aria-label="Case status filter">
-        {STATUS_TABS.map((t) => (
-          <button
-            key={t.key || "all"}
-            type="button"
-            role="tab"
-            aria-selected={status === t.key}
-            className={`underline-tab ${status === t.key ? "active" : ""}`}
-            onClick={() => updateParam("status", t.key)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        value={status || "all"}
+        onValueChange={(val) => updateParam("status", val)}
+      >
+        <TabsList>
+          {STATUS_TABS.map((t) => (
+            <TabsTrigger key={t.key} value={t.key}>
+              {t.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
 
-      <KpiStrip>
-        <KpiCell label="Matching Cases" value={visibleCases.length} sub="Current filter scope" />
-        <KpiCell
-          label="Critical"
-          value={criticalCount}
-          deltaTone={criticalCount > 0 ? "negative" : "positive"}
-          delta={criticalCount > 0 ? "Immediate" : "Clear"}
-          sub="Severity level 4"
-        />
-        <KpiCell
-          label="Needs Human"
-          value={needsHumanCount}
-          sub="Escalated by AI guardrail"
-        />
-        <KpiCell
-          label="NIS2 Reportable"
-          value={reportableCount}
-          sub="24h/72h clock active"
-        />
-      </KpiStrip>
+      {error ? <ErrorBanner message={error} onRetry={loadQueue} /> : null}
 
-      {error ? <div className="banner error">{error}</div> : null}
-
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Case</th>
-              <th>Tenant</th>
-              <th>Severity</th>
-              <th>Status</th>
-              <th>AI Status</th>
-              <th>Priority</th>
-              <th>Last Event</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={7} className="muted" style={{ padding: 24, textAlign: "center" }}>
-                  Loading cases...
-                </td>
-              </tr>
-            ) : visibleCases.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="muted" style={{ padding: 24, textAlign: "center" }}>
-                  No cases match the active filters.
-                </td>
-              </tr>
-            ) : (
-              visibleCases.map((c) => {
-                const tenantName = clientMap.get(c.client_id)?.name || "Tenant";
-                return (
-                  <tr
-                    key={c.id}
-                    className="clickable-row"
-                    onClick={() => navigate(`/cases/${c.id}`)}
-                  >
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{c.title}</div>
-                      <div className="subtle mono" style={{ fontSize: 11 }}>
-                        {c.case_number} · {c.primary_actor || c.rule_code}
-                      </div>
-                    </td>
-                    <td>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <ClientAvatar name={tenantName} />
-                        <span>{tenantName}</span>
-                      </div>
-                    </td>
-                    <td>
-                      <span className={`badge ${c.severity}`}>{c.severity}</span>
-                    </td>
-                    <td>
-                      <StatusDot
-                        tone={
-                          c.status === "needs_human"
-                            ? "amber"
-                            : c.status === "contained" || c.status === "closed"
-                            ? "emerald"
-                            : "violet"
-                        }
-                        label={c.status}
-                      />
-                    </td>
-                    <td className="mono">{c.ai_status}</td>
-                    <td className="mono">{c.priority_score}</td>
-                    <td className="mono subtle" style={{ fontSize: 12 }}>
-                      {new Date(c.last_event_at).toLocaleString()}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-    </Layout>
+      {loading ? (
+        <div className="rounded-lg border border-border bg-card p-8 text-xs text-muted-foreground">
+          Loading triage queue...
+        </div>
+      ) : visibleCases.length === 0 ? (
+        <EmptyState
+          title="No cases match these filters"
+          description="Clear the active status, severity, or search filters to view all correlated cases."
+          actionLabel="Clear filters"
+          onAction={() => setSearchParams(new URLSearchParams())}
+        />
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Case</TableHead>
+              <TableHead>Client</TableHead>
+              <TableHead>Severity</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>AI</TableHead>
+              <TableHead>Priority</TableHead>
+              <TableHead>Last Event</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {visibleCases.map((c) => {
+              const tenantName = clientMap.get(c.client_id)?.name || "Client";
+              return (
+                <TableRow
+                  key={c.id}
+                  className="cursor-pointer"
+                  onClick={() => navigate(`/cases/${c.id}`)}
+                >
+                  <TableCell>
+                    <div className="font-medium text-foreground">{c.title}</div>
+                    <div className="font-mono text-[11px] text-muted-foreground">
+                      {c.case_number} · {c.primary_actor || c.rule_code}
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-xs text-foreground">{tenantName}</TableCell>
+                  <TableCell>
+                    <SeverityBadge severity={c.severity} />
+                  </TableCell>
+                  <TableCell>
+                    <StatusIndicator
+                      tone={
+                        c.status === "needs_human"
+                          ? "warning"
+                          : c.status === "contained" || c.status === "closed"
+                          ? "success"
+                          : "neutral"
+                      }
+                      label={c.status}
+                    />
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">{c.ai_status}</TableCell>
+                  <TableCell className="font-mono text-xs tabular-nums">
+                    {c.priority_score}
+                  </TableCell>
+                  <TableCell className="font-mono text-xs text-muted-foreground tabular-nums">
+                    {new Date(c.last_event_at).toLocaleString()}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
+    </div>
   );
 }

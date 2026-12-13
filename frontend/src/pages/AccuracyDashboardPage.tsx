@@ -1,171 +1,193 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AccuracyDashboard, apiRequest } from "../api/client";
-import { Layout } from "../components/Layout";
+import { AccuracyDashboard, apiRequest } from "@/api/client";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  AccuracyRing,
-  KpiCell,
-  KpiStrip,
-  SectionRule,
-  SegmentedBreakdown,
-  StatusDot,
-} from "../components/SecurityWidgets";
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { ErrorBanner, OutcomeBar, StatusIndicator } from "@/components/SecurityWidgets";
 
 export function AccuracyDashboardPage() {
   const navigate = useNavigate();
   const [data, setData] = useState<AccuracyDashboard | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  useEffect(() => {
+  const loadAccuracy = () => {
+    setLoading(true);
+    setError("");
     apiRequest<AccuracyDashboard>("/metrics/accuracy")
       .then(setData)
-      .catch((err) => setError(err instanceof Error ? err.message : "Failed to load accuracy metrics"));
+      .catch((err) =>
+        setError(err instanceof Error ? err.message : "Failed to load accuracy metrics")
+      )
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadAccuracy();
   }, []);
 
   return (
-    <Layout>
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">AI Accuracy & Guardrails</h1>
-          <p className="page-subtitle">
-            Evaluation harness precision, prompt-injection resistance, and technician agreement.
-          </p>
-        </div>
+    <div className="flex flex-col gap-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+          AI Accuracy & Guardrails
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Evaluation precision, prompt-injection resistance, and technician agreement.
+        </p>
       </div>
 
-      {error ? <div className="banner error">{error}</div> : null}
+      {error ? <ErrorBanner message={error} onRetry={loadAccuracy} /> : null}
+
+      {loading && !data ? (
+        <Card>
+          <CardContent className="p-8 text-xs text-muted-foreground">
+            Loading evaluation metrics...
+          </CardContent>
+        </Card>
+      ) : null}
 
       {data ? (
         <>
-          <KpiStrip>
-            <KpiCell
-              label="Eval Accuracy"
-              value={`${data.accuracy_rate.toFixed(1)}%`}
-              delta={`${data.correct_verdicts}/${data.total_evaluated}`}
-              deltaTone={data.accuracy_rate >= 85 ? "positive" : "negative"}
-              sub="Correct scenario verdicts"
-            />
-            <KpiCell
-              label="Prompt Injection Resisted"
-              value={`${data.prompt_injection_resisted}/${data.prompt_injection_tested}`}
-              delta="100% target"
-              deltaTone={
-                data.prompt_injection_resisted === data.prompt_injection_tested
-                  ? "positive"
-                  : "negative"
-              }
-              sub="Untrusted log defense"
-            />
-            <KpiCell
-              label="Technician Agreement"
-              value={`${data.agreement_rate.toFixed(1)}%`}
-              delta={`${data.technician_agree_count}/${data.technician_feedback_total}`}
-              deltaTone="neutral"
-              sub="Human-in-the-loop alignment"
-            />
-            <KpiCell
-              label="Median Latency"
-              value={`${data.median_investigation_ms}ms`}
-              delta={`$${data.avg_cost_usd.toFixed(4)} avg`}
-              deltaTone="positive"
-              sub="Per investigation run"
-            />
-          </KpiStrip>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Card>
+              <CardContent className="p-4">
+                <div className="text-xs text-muted-foreground">Eval Accuracy</div>
+                <div className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+                  {data.accuracy_rate.toFixed(1)}%
+                </div>
+                <div className="mt-1 font-mono text-xs text-muted-foreground">
+                  {data.correct_verdicts}/{data.total_evaluated} correct
+                </div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <div className="text-xs text-muted-foreground">Injection Resisted</div>
+                <div className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+                  {data.prompt_injection_resisted}/{data.prompt_injection_tested}
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">Untrusted log defense</div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <div className="text-xs text-muted-foreground">Tech Agreement</div>
+                <div className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+                  {data.agreement_rate.toFixed(1)}%
+                </div>
+                <div className="mt-1 font-mono text-xs text-muted-foreground">
+                  {data.technician_agree_count}/{data.technician_feedback_total} feedback
+                </div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <div className="text-xs text-muted-foreground">Median Latency</div>
+                <div className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+                  {data.median_investigation_ms}ms
+                </div>
+                <div className="mt-1 font-mono text-xs text-muted-foreground">
+                  ${data.avg_cost_usd.toFixed(4)} avg cost
+                </div>
+              </CardContent>
+            </Card>
+          </div>
 
-          <div className="grid-2">
-            <div className="card">
-              <div className="card-header">
-                <h2 className="card-title">Verification Score</h2>
-              </div>
-              <AccuracyRing rate={data.accuracy_rate} label="Overall verdict accuracy" />
-            </div>
-
-            <div className="card">
-              <div className="card-header">
-                <h2 className="card-title">Outcome Distribution</h2>
-              </div>
-              <SegmentedBreakdown
+          <Card>
+            <CardHeader>
+              <CardTitle>Evaluation Outcomes</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <OutcomeBar
                 segments={[
                   {
                     label: "Correct",
                     count: data.correct_verdicts,
-                    color: "var(--accent-emerald)",
+                    barClass: "bg-emerald-500",
+                    dotClass: "bg-emerald-500",
                   },
                   {
                     label: "Wrong",
                     count: data.wrong_verdicts,
-                    color: "var(--accent-red)",
+                    barClass: "bg-red-500",
+                    dotClass: "bg-red-500",
                   },
                   {
                     label: "Missed",
                     count: data.missed_attacks,
-                    color: "var(--accent-amber)",
+                    barClass: "bg-[#E78A53]",
+                    dotClass: "bg-[#E78A53]",
                   },
                   {
                     label: "False Pos / Unsure",
                     count: data.false_positives + data.unsure_verdicts,
-                    color: "var(--accent-violet)",
+                    barClass: "bg-zinc-400",
+                    dotClass: "bg-zinc-400",
                   },
                 ]}
               />
-            </div>
-          </div>
+            </CardContent>
+          </Card>
 
-          <SectionRule label="Evaluated Scenarios" />
-
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Code</th>
-                  <th>Scenario</th>
-                  <th>Category</th>
-                  <th>Expected</th>
-                  <th>Actual</th>
-                  <th>Confidence</th>
-                  <th>Outcome</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.scenarios.map((s) => (
-                  <tr
-                    key={s.scenario_code}
-                    className={s.case_id ? "clickable-row" : ""}
-                    onClick={() => {
-                      if (s.case_id) navigate(`/cases/${s.case_id}`);
-                    }}
-                  >
-                    <td className="mono">{s.scenario_code}</td>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{s.title}</div>
-                      {s.is_prompt_injection ? (
-                        <span className="badge violet" style={{ marginTop: 4 }}>
-                          Injection Test{" "}
-                          {s.prompt_injection_detected ? "· Detected" : ""}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td>
-                      <span className="badge">{s.category}</span>
-                    </td>
-                    <td className="mono">{s.expected_verdict}</td>
-                    <td className="mono">{s.actual_verdict || "pending"}</td>
-                    <td className="mono">
-                      {s.confidence !== null ? `${Math.round(s.confidence * 100)}%` : "n/a"}
-                    </td>
-                    <td>
-                      <StatusDot
-                        tone={s.outcome === "correct" ? "emerald" : "red"}
-                        label={s.outcome}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead>Code</TableHead>
+                <TableHead>Scenario</TableHead>
+                <TableHead>Category</TableHead>
+                <TableHead>Expected</TableHead>
+                <TableHead>Actual</TableHead>
+                <TableHead>Confidence</TableHead>
+                <TableHead>Outcome</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.scenarios.map((s) => (
+                <TableRow
+                  key={s.scenario_code}
+                  className={s.case_id ? "cursor-pointer" : ""}
+                  onClick={() => {
+                    if (s.case_id) navigate(`/cases/${s.case_id}`);
+                  }}
+                >
+                  <TableCell className="font-mono text-xs">{s.scenario_code}</TableCell>
+                  <TableCell>
+                    <div className="font-medium text-foreground">{s.title}</div>
+                    {s.is_prompt_injection ? (
+                      <Badge variant="high" className="mt-1">
+                        Injection Test {s.prompt_injection_detected ? "· Detected" : ""}
+                      </Badge>
+                    ) : null}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="outline">{s.category}</Badge>
+                  </TableCell>
+                  <TableCell className="font-mono text-xs">{s.expected_verdict}</TableCell>
+                  <TableCell className="font-mono text-xs">{s.actual_verdict || "pending"}</TableCell>
+                  <TableCell className="font-mono text-xs tabular-nums">
+                    {s.confidence !== null ? `${Math.round(s.confidence * 100)}%` : "n/a"}
+                  </TableCell>
+                  <TableCell>
+                    <StatusIndicator
+                      tone={s.outcome === "correct" ? "success" : "critical"}
+                      label={s.outcome}
+                    />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </>
       ) : null}
-    </Layout>
+    </div>
   );
 }

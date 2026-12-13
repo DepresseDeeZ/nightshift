@@ -47,6 +47,7 @@ export function App() {
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/" element={<HomeRedirect />} />
+            <Route path="/overview" element={<Navigate to="/" replace />} />
             <Route
               path="/queue"
               element={

@@ -1,14 +1,21 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { apiRequest, CaseDetail, DeadlineItem } from "../api/client";
-import { Layout } from "../components/Layout";
+import { apiRequest, CaseDetail, DeadlineItem } from "@/api/client";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import { InteractiveLogsTable } from "@/components/InteractiveLogsTable";
 import {
-  LiveCountdownWidget,
-  SectionRule,
-  StatusDot,
-} from "../components/SecurityWidgets";
-
-type DetailTab = "overview" | "events" | "actions" | "notes";
+  EmptyState,
+  ErrorBanner,
+  LiveCountdownCard,
+  SeverityBadge,
+  StatusIndicator,
+  SuccessBanner,
+} from "@/components/SecurityWidgets";
 
 export function CaseDetailPage() {
   const { caseId } = useParams<{ caseId: string }>();
@@ -16,10 +23,10 @@ export function CaseDetailPage() {
 
   const [detail, setDetail] = useState<CaseDetail | null>(null);
   const [deadlines, setDeadlines] = useState<DeadlineItem[]>([]);
-  const [tab, setTab] = useState<DetailTab>("overview");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [banner, setBanner] = useState<{ kind: "success" | "error"; text: string } | null>(null);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
 
   const [commentBody, setCommentBody] = useState("");
   const [commentVisible, setCommentVisible] = useState(false);
@@ -30,6 +37,7 @@ export function CaseDetailPage() {
   const loadAll = async () => {
     if (!caseId) return;
     setLoading(true);
+    setError("");
     try {
       const [caseRes, dlRes] = await Promise.all([
         apiRequest<CaseDetail>(`/cases/${caseId}`),
@@ -38,10 +46,7 @@ export function CaseDetailPage() {
       setDetail(caseRes);
       setDeadlines(dlRes);
     } catch (err) {
-      setBanner({
-        kind: "error",
-        text: err instanceof Error ? err.message : "Failed to load case detail",
-      });
+      setError(err instanceof Error ? err.message : "Failed to load case detail");
     } finally {
       setLoading(false);
     }
@@ -54,16 +59,14 @@ export function CaseDetailPage() {
   const runInvestigation = async () => {
     if (!caseId) return;
     setBusy(true);
-    setBanner(null);
+    setError("");
+    setSuccess("");
     try {
       await apiRequest(`/cases/${caseId}/investigate`, { method: "POST" });
-      setBanner({ kind: "success", text: "AI investigation completed." });
+      setSuccess("AI investigation completed.");
       await loadAll();
     } catch (err) {
-      setBanner({
-        kind: "error",
-        text: err instanceof Error ? err.message : "Investigation failed",
-      });
+      setError(err instanceof Error ? err.message : "Investigation failed");
     } finally {
       setBusy(false);
     }
@@ -72,6 +75,7 @@ export function CaseDetailPage() {
   const updateStatus = async (newStatus: string) => {
     if (!caseId) return;
     setBusy(true);
+    setError("");
     try {
       await apiRequest(`/cases/${caseId}`, {
         method: "PATCH",
@@ -79,10 +83,7 @@ export function CaseDetailPage() {
       });
       await loadAll();
     } catch (err) {
-      setBanner({
-        kind: "error",
-        text: err instanceof Error ? err.message : "Failed to update status",
-      });
+      setError(err instanceof Error ? err.message : "Failed to update status");
     } finally {
       setBusy(false);
     }
@@ -91,6 +92,7 @@ export function CaseDetailPage() {
   const draftNis2 = async (reportType: string, language: "de" | "en") => {
     if (!caseId) return;
     setBusy(true);
+    setError("");
     try {
       await apiRequest(`/cases/${caseId}/reports/draft`, {
         method: "POST",
@@ -98,10 +100,7 @@ export function CaseDetailPage() {
       });
       navigate("/reports");
     } catch (err) {
-      setBanner({
-        kind: "error",
-        text: err instanceof Error ? err.message : "Failed to draft NIS2 report",
-      });
+      setError(err instanceof Error ? err.message : "Failed to draft NIS2 report");
     } finally {
       setBusy(false);
     }
@@ -109,19 +108,17 @@ export function CaseDetailPage() {
 
   const decideAction = async (actionId: string, decision: "approve" | "reject") => {
     setBusy(true);
-    setBanner(null);
+    setError("");
+    setSuccess("");
     try {
       await apiRequest(`/actions/${actionId}/${decision}`, {
         method: "POST",
         body: JSON.stringify({ note: actionNotes[actionId] || `${decision}d via Case Detail` }),
       });
-      setBanner({ kind: "success", text: `Action ${decision}d.` });
+      setSuccess(`Action ${decision}d.`);
       await loadAll();
     } catch (err) {
-      setBanner({
-        kind: "error",
-        text: err instanceof Error ? err.message : `Action ${decision} failed`,
-      });
+      setError(err instanceof Error ? err.message : `Action ${decision} failed`);
     } finally {
       setBusy(false);
     }
@@ -131,6 +128,7 @@ export function CaseDetailPage() {
     e.preventDefault();
     if (!caseId || !commentBody.trim()) return;
     setBusy(true);
+    setError("");
     try {
       await apiRequest(`/cases/${caseId}/comments`, {
         method: "POST",
@@ -142,10 +140,7 @@ export function CaseDetailPage() {
       setCommentBody("");
       await loadAll();
     } catch (err) {
-      setBanner({
-        kind: "error",
-        text: err instanceof Error ? err.message : "Failed to post comment",
-      });
+      setError(err instanceof Error ? err.message : "Failed to post comment");
     } finally {
       setBusy(false);
     }
@@ -154,6 +149,8 @@ export function CaseDetailPage() {
   const submitFeedback = async (decision: "agree" | "disagree") => {
     if (!caseId) return;
     setBusy(true);
+    setError("");
+    setSuccess("");
     try {
       await apiRequest(`/cases/${caseId}/feedback`, {
         method: "POST",
@@ -164,13 +161,10 @@ export function CaseDetailPage() {
         }),
       });
       setFeedbackNote("");
-      setBanner({ kind: "success", text: "Technician feedback recorded." });
+      setSuccess("Technician feedback recorded.");
       await loadAll();
     } catch (err) {
-      setBanner({
-        kind: "error",
-        text: err instanceof Error ? err.message : "Failed to submit feedback",
-      });
+      setError(err instanceof Error ? err.message : "Failed to submit feedback");
     } finally {
       setBusy(false);
     }
@@ -180,21 +174,21 @@ export function CaseDetailPage() {
   const latestInv = detail?.investigations[0];
 
   return (
-    <Layout>
-      <div className="page-header">
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-            <button type="button" className="btn btn-sm" onClick={() => navigate("/queue")}>
+          <div className="mb-2 flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" onClick={() => navigate("/queue")}>
               Back to Queue
-            </button>
-            {c ? <span className={`badge ${c.severity}`}>{c.severity}</span> : null}
-            {c ? <span className="badge mono">{c.case_number}</span> : null}
-            {c?.is_potentially_reportable ? (
-              <span className="badge violet">NIS2 Reportable</span>
-            ) : null}
+            </Button>
+            {c ? <SeverityBadge severity={c.severity} /> : null}
+            {c ? <Badge variant="outline">{c.case_number}</Badge> : null}
+            {c?.is_potentially_reportable ? <Badge variant="high">NIS2 Reportable</Badge> : null}
           </div>
-          <h1 className="page-title">{c ? c.title : loading ? "Loading case..." : "Case"}</h1>
-          <p className="page-subtitle">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            {c ? c.title : loading ? "Loading case..." : "Case"}
+          </h1>
+          <p className="mt-1 text-xs text-muted-foreground font-mono">
             {c
               ? `Actor: ${c.primary_actor || "n/a"} · Device: ${c.primary_device || "n/a"} · Priority ${c.priority_score}`
               : ""}
@@ -202,9 +196,9 @@ export function CaseDetailPage() {
         </div>
 
         {c ? (
-          <div className="page-actions">
+          <div className="flex flex-wrap items-center gap-2">
             <select
-              className="select"
+              className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground"
               value={c.status}
               onChange={(e) => updateStatus(e.target.value)}
               disabled={busy}
@@ -216,32 +210,27 @@ export function CaseDetailPage() {
               <option value="contained">contained</option>
               <option value="closed">closed</option>
             </select>
-            <button
-              type="button"
-              className="btn"
+            <Button
+              variant="outline"
               onClick={() => draftNis2("early_warning_24h", "de")}
               disabled={busy}
             >
               Draft 24h NIS2 (DE)
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={runInvestigation}
-              disabled={busy}
-            >
-              {busy ? "Working..." : "Run AI Investigation"}
-            </button>
+            </Button>
+            <Button variant="default" onClick={runInvestigation} disabled={busy}>
+              {busy ? "Working..." : "Run Investigation"}
+            </Button>
           </div>
         ) : null}
       </div>
 
-      {banner ? <div className={`banner ${banner.kind}`}>{banner.text}</div> : null}
+      {error ? <ErrorBanner message={error} onRetry={loadAll} /> : null}
+      {success ? <SuccessBanner message={success} /> : null}
 
       {deadlines.length > 0 ? (
-        <div className="kpi-grid">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {deadlines.map((dl) => (
-            <LiveCountdownWidget
+            <LiveCountdownCard
               key={dl.report_type}
               dueAt={dl.due_at}
               label={`${dl.label_en} (${dl.report_type})`}
@@ -250,358 +239,311 @@ export function CaseDetailPage() {
         </div>
       ) : null}
 
-      <div className="underline-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "overview"}
-          className={`underline-tab ${tab === "overview" ? "active" : ""}`}
-          onClick={() => setTab("overview")}
-        >
-          Investigation & Evidence
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "events"}
-          className={`underline-tab ${tab === "events" ? "active" : ""}`}
-          onClick={() => setTab("events")}
-        >
-          OCSF Events <span className="tab-count">{detail?.events.length ?? 0}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "actions"}
-          className={`underline-tab ${tab === "actions" ? "active" : ""}`}
-          onClick={() => setTab("actions")}
-        >
-          Containment Actions <span className="tab-count">{detail?.actions.length ?? 0}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === "notes"}
-          className={`underline-tab ${tab === "notes" ? "active" : ""}`}
-          onClick={() => setTab("notes")}
-        >
-          Notes & Feedback{" "}
-          <span className="tab-count">
-            {(detail?.comments.length ?? 0) + (detail?.feedback.length ?? 0)}
-          </span>
-        </button>
-      </div>
+      {detail ? (
+        <Tabs defaultValue="investigation">
+          <TabsList>
+            <TabsTrigger value="investigation">Investigation</TabsTrigger>
+            <TabsTrigger value="events">Events ({detail.events.length})</TabsTrigger>
+            <TabsTrigger value="actions">Actions ({detail.actions.length})</TabsTrigger>
+            <TabsTrigger value="notes">
+              Notes & Feedback ({detail.comments.length + detail.feedback.length})
+            </TabsTrigger>
+          </TabsList>
 
-      {detail && tab === "overview" ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {latestInv ? (
-            <>
-              <div className="card">
-                <div className="card-header">
-                  <div>
-                    <h2 className="card-title">
-                      AI Verdict: {latestInv.verdict || "pending"}{" "}
-                      {latestInv.confidence !== null
-                        ? `(${Math.round(latestInv.confidence * 100)}% confidence)`
-                        : ""}
-                    </h2>
-                    <p className="card-subtitle">
-                      {latestInv.provider} / {latestInv.model} · {latestInv.duration_ms}ms · $
-                      {latestInv.cost_usd.toFixed(4)}
-                    </p>
-                  </div>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    {latestInv.prompt_injection_detected ? (
-                      <span className="badge critical">Prompt Injection Blocked</span>
-                    ) : null}
-                    <span
-                      className={`badge ${
-                        latestInv.validation_status === "valid" ? "verified" : "amber"
-                      }`}
-                    >
-                      {latestInv.validation_status}
-                    </span>
-                  </div>
-                </div>
-                <p style={{ margin: 0 }}>{latestInv.summary}</p>
-              </div>
-
-              <div className="grid-2">
-                <div className="card">
-                  <div className="card-header">
-                    <h3 className="card-title">Grounded Claims</h3>
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    {latestInv.claims.map((cl, i) => (
-                      <div
-                        key={i}
-                        style={{
-                          paddingBottom: 10,
-                          borderBottom: "1px solid var(--border-hairline)",
-                        }}
-                      >
-                        <div>{cl.statement}</div>
-                        <div className="mono subtle" style={{ fontSize: 11, marginTop: 4 }}>
-                          Evidence IDs: {cl.evidence_event_ids.join(", ") || "none"}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="card">
-                  <div className="card-header">
-                    <h3 className="card-title">Reconstructed Timeline</h3>
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                    {latestInv.timeline.map((t, i) => (
-                      <div
-                        key={i}
-                        style={{
-                          paddingBottom: 10,
-                          borderBottom: "1px solid var(--border-hairline)",
-                        }}
-                      >
-                        <div className="mono subtle" style={{ fontSize: 11 }}>
-                          {t.timestamp} · {t.event_id}
-                        </div>
-                        <div>{t.summary}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid-2">
-                <div className="card">
-                  <div className="card-header">
-                    <h3 className="card-title">Reasoning Steps</h3>
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    {latestInv.reasoning_steps.map((r, i) => (
-                      <div key={i} className="code-block">
-                        <strong>{r.step}:</strong> {r.detail}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="card">
-                  <div className="card-header">
-                    <h3 className="card-title">Tool Trace</h3>
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    {latestInv.tool_trace.map((tr, i) => (
-                      <div key={i} className="code-block">
-                        {tr.tool}({JSON.stringify(tr.args)}) returned {tr.returned_count} rows
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="card">
-              <p className="muted" style={{ margin: 0 }}>
-                No AI investigation run yet. Click "Run AI Investigation" above to analyze events.
-              </p>
-            </div>
-          )}
-        </div>
-      ) : null}
-
-      {detail && tab === "events" ? (
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>Provider</th>
-                <th>Type</th>
-                <th>Actor / IP</th>
-                <th>Message</th>
-              </tr>
-            </thead>
-            <tbody>
-              {detail.events.map((ev) => (
-                <tr key={ev.id}>
-                  <td className="mono" style={{ fontSize: 12 }}>
-                    {new Date(ev.event_time).toLocaleString()}
-                  </td>
-                  <td>
-                    <span className="badge">{ev.source_provider}</span>
-                  </td>
-                  <td className="mono" style={{ fontSize: 12 }}>
-                    {ev.event_type}
-                  </td>
-                  <td className="mono" style={{ fontSize: 12 }}>
-                    {ev.actor_email || ev.src_ip || ev.device_id || "n/a"}
-                  </td>
-                  <td>{ev.message}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
-
-      {detail && tab === "actions" ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {detail.actions.length === 0 ? (
-            <div className="card">
-              <p className="muted" style={{ margin: 0 }}>
-                No containment actions requested for this case.
-              </p>
-            </div>
-          ) : (
-            detail.actions.map((act) => (
-              <div key={act.id} className="card">
-                <div className="card-header">
-                  <div>
-                    <div className="card-title">
-                      {act.action_type} on <span className="mono">{act.target}</span>
+          <TabsContent value="investigation" className="flex flex-col gap-4">
+            {latestInv ? (
+              <>
+                <Card>
+                  <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <CardTitle>
+                        Verdict: {latestInv.verdict || "pending"}{" "}
+                        {latestInv.confidence !== null
+                          ? `(${Math.round(latestInv.confidence * 100)}% confidence)`
+                          : ""}
+                      </CardTitle>
+                      <CardDescription className="font-mono">
+                        {latestInv.provider} / {latestInv.model} · {latestInv.duration_ms}ms · $
+                        {latestInv.cost_usd.toFixed(4)}
+                      </CardDescription>
                     </div>
-                    <div className="card-subtitle">
-                      Policy snapshot: {act.policy_mode_snapshot} · Requested by {act.requested_by}
+                    <div className="flex gap-2">
+                      {latestInv.prompt_injection_detected ? (
+                        <Badge variant="critical">Prompt Injection Blocked</Badge>
+                      ) : null}
+                      <Badge
+                        variant={latestInv.validation_status === "valid" ? "success" : "high"}
+                      >
+                        {latestInv.validation_status}
+                      </Badge>
                     </div>
-                  </div>
-                  <StatusDot
-                    tone={
-                      act.status === "executed" || act.status === "approved"
-                        ? "emerald"
-                        : act.status === "rejected"
-                        ? "red"
-                        : "amber"
-                    }
-                    label={act.status}
-                  />
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-sm text-foreground leading-relaxed">{latestInv.summary}</p>
+                  </CardContent>
+                </Card>
+
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Grounded Claims</CardTitle>
+                    </CardHeader>
+                    <CardContent className="flex flex-col gap-3">
+                      {latestInv.claims.map((cl, i) => (
+                        <div key={i} className="border-b border-border pb-3 last:border-b-0 last:pb-0">
+                          <div className="text-sm text-foreground">{cl.statement}</div>
+                          <div className="mt-1 font-mono text-[11px] text-muted-foreground">
+                            Evidence IDs: {cl.evidence_event_ids.join(", ") || "none"}
+                          </div>
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Timeline</CardTitle>
+                    </CardHeader>
+                    <CardContent className="flex flex-col gap-3">
+                      {latestInv.timeline.map((t, i) => (
+                        <div key={i} className="border-b border-border pb-3 last:border-b-0 last:pb-0">
+                          <div className="font-mono text-[11px] text-muted-foreground">
+                            {t.timestamp} · {t.event_id}
+                          </div>
+                          <div className="text-sm text-foreground">{t.summary}</div>
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
                 </div>
-                <p style={{ margin: "0 0 12px" }}>{act.reason}</p>
-                {act.status === "pending" ? (
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                    <input
-                      className="input"
-                      style={{ flex: 1, minWidth: 220 }}
-                      placeholder="Decision note..."
-                      value={actionNotes[act.id] || ""}
-                      onChange={(e) =>
-                        setActionNotes((prev) => ({ ...prev, [act.id]: e.target.value }))
+
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Reasoning Steps</CardTitle>
+                    </CardHeader>
+                    <CardContent className="flex flex-col gap-2">
+                      {latestInv.reasoning_steps.map((r, i) => (
+                        <div
+                          key={i}
+                          className="rounded border border-border bg-background p-3 text-xs text-muted-foreground"
+                        >
+                          <span className="font-semibold text-foreground">{r.step}: </span>
+                          {r.detail}
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+
+                  <Card>
+                    <CardHeader>
+                      <CardTitle>Tool Trace</CardTitle>
+                    </CardHeader>
+                    <CardContent className="flex flex-col gap-2">
+                      {latestInv.tool_trace.map((tr, i) => (
+                        <div
+                          key={i}
+                          className="rounded border border-border bg-background p-3 font-mono text-xs text-muted-foreground break-all"
+                        >
+                          {tr.tool}({JSON.stringify(tr.args)}) returned {tr.returned_count} rows
+                        </div>
+                      ))}
+                    </CardContent>
+                  </Card>
+                </div>
+              </>
+            ) : (
+              <EmptyState
+                title="No investigation run yet"
+                description="Run the bounded investigation agent to correlate events, verify claims, and propose containment."
+                actionLabel="Run Investigation"
+                onAction={runInvestigation}
+              />
+            )}
+          </TabsContent>
+
+          <TabsContent value="events">
+            <InteractiveLogsTable
+              emptyText="No OCSF events attached to this case."
+              rows={detail.events.map((ev) => ({
+                id: ev.id,
+                timestamp: ev.event_time,
+                level:
+                  ev.severity_id >= 4
+                    ? "critical"
+                    : ev.severity_id === 3
+                    ? "high"
+                    : ev.severity_id === 2
+                    ? "medium"
+                    : "low",
+                source: ev.source_provider,
+                summary: ev.message,
+                status: ev.event_type,
+                meta: [
+                  { label: "Actor", value: ev.actor_email || "n/a" },
+                  { label: "Source IP", value: ev.src_ip || "n/a" },
+                  { label: "Device", value: ev.device_id || "n/a" },
+                ],
+                payload: ev.resource,
+              }))}
+            />
+          </TabsContent>
+
+          <TabsContent value="actions" className="flex flex-col gap-3">
+            {detail.actions.length === 0 ? (
+              <EmptyState
+                title="No containment actions requested"
+                description="Actions appear here when the investigation proposes containment or policy requires approval."
+              />
+            ) : (
+              detail.actions.map((act) => (
+                <Card key={act.id}>
+                  <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <CardTitle>
+                        {act.action_type} on <span className="font-mono">{act.target}</span>
+                      </CardTitle>
+                      <CardDescription>
+                        Policy: {act.policy_mode_snapshot} · Requested by {act.requested_by}
+                      </CardDescription>
+                    </div>
+                    <StatusIndicator
+                      tone={
+                        act.status === "executed" || act.status === "approved"
+                          ? "success"
+                          : act.status === "rejected"
+                          ? "critical"
+                          : "warning"
                       }
+                      label={act.status}
                     />
-                    <button
-                      type="button"
-                      className="btn btn-danger"
-                      onClick={() => decideAction(act.id, "reject")}
-                      disabled={busy}
-                    >
-                      Reject
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => decideAction(act.id, "approve")}
-                      disabled={busy}
-                    >
-                      Approve
-                    </button>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-3">
+                    <p className="text-sm text-foreground">{act.reason}</p>
+                    {act.status === "pending" ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Input
+                          className="flex-1 min-w-[200px]"
+                          placeholder="Decision note..."
+                          value={actionNotes[act.id] || ""}
+                          onChange={(e) =>
+                            setActionNotes((prev) => ({ ...prev, [act.id]: e.target.value }))
+                          }
+                        />
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          onClick={() => decideAction(act.id, "reject")}
+                          disabled={busy}
+                        >
+                          Reject
+                        </Button>
+                        <Button
+                          variant="default"
+                          size="sm"
+                          onClick={() => decideAction(act.id, "approve")}
+                          disabled={busy}
+                        >
+                          Approve
+                        </Button>
+                      </div>
+                    ) : null}
+                  </CardContent>
+                </Card>
+              ))
+            )}
+          </TabsContent>
+
+          <TabsContent value="notes">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Case Comments</CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-4">
+                  <form onSubmit={submitComment} className="flex flex-col gap-3">
+                    <Textarea
+                      placeholder="Add triage note or client update..."
+                      value={commentBody}
+                      onChange={(e) => setCommentBody(e.target.value)}
+                      required
+                    />
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={commentVisible}
+                        onChange={(e) => setCommentVisible(e.target.checked)}
+                      />
+                      Visible in Client Portal
+                    </label>
+                    <Button type="submit" variant="default" disabled={busy}>
+                      Post Comment
+                    </Button>
+                  </form>
+
+                  <div className="flex flex-col gap-2 border-t border-border pt-3">
+                    {detail.comments.map((cm) => (
+                      <div key={cm.id} className="rounded border border-border bg-background p-3 text-xs">
+                        <div className="mb-1 text-muted-foreground">
+                          {cm.author_email} · {cm.is_client_visible ? "Client-visible" : "Internal"} ·{" "}
+                          {new Date(cm.created_at).toLocaleString()}
+                        </div>
+                        <div className="text-foreground">{cm.body}</div>
+                      </div>
+                    ))}
                   </div>
-                ) : null}
-              </div>
-            ))
-          )}
-        </div>
-      ) : null}
+                </CardContent>
+              </Card>
 
-      {detail && tab === "notes" ? (
-        <div className="grid-2">
-          <div className="card">
-            <div className="card-header">
-              <h3 className="card-title">Case Comments</h3>
-            </div>
-            <form onSubmit={submitComment} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <textarea
-                className="textarea"
-                placeholder="Add triage note or client update..."
-                value={commentBody}
-                onChange={(e) => setCommentBody(e.target.value)}
-                required
-              />
-              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
-                <input
-                  type="checkbox"
-                  checked={commentVisible}
-                  onChange={(e) => setCommentVisible(e.target.checked)}
-                />
-                Visible in Client Portal
-              </label>
-              <button type="submit" className="btn btn-primary" disabled={busy}>
-                Post Comment
-              </button>
-            </form>
-
-            <SectionRule label="History" />
-            <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }}>
-              {detail.comments.map((cm) => (
-                <div key={cm.id} className="code-block">
-                  <div className="subtle" style={{ marginBottom: 4 }}>
-                    {cm.author_email} · {cm.is_client_visible ? "Client-visible" : "Internal"} ·{" "}
-                    {new Date(cm.created_at).toLocaleString()}
+              <Card>
+                <CardHeader>
+                  <CardTitle>Technician Verdict Feedback</CardTitle>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-4">
+                  <div className="flex flex-col gap-3">
+                    <Input
+                      placeholder="Corrected verdict (if disagreeing)..."
+                      value={correctedVerdict}
+                      onChange={(e) => setCorrectedVerdict(e.target.value)}
+                    />
+                    <Textarea
+                      placeholder="Feedback note for accuracy tracking..."
+                      value={feedbackNote}
+                      onChange={(e) => setFeedbackNote(e.target.value)}
+                    />
+                    <div className="flex gap-2">
+                      <Button
+                        variant="default"
+                        onClick={() => submitFeedback("agree")}
+                        disabled={busy}
+                      >
+                        Agree with AI
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        onClick={() => submitFeedback("disagree")}
+                        disabled={busy}
+                      >
+                        Disagree
+                      </Button>
+                    </div>
                   </div>
-                  <div>{cm.body}</div>
-                </div>
-              ))}
-            </div>
-          </div>
 
-          <div className="card">
-            <div className="card-header">
-              <h3 className="card-title">Technician Verdict Feedback</h3>
+                  <div className="flex flex-col gap-2 border-t border-border pt-3">
+                    {detail.feedback.map((fb) => (
+                      <div key={fb.id} className="rounded border border-border bg-background p-3 text-xs">
+                        <span className="font-semibold text-foreground">{fb.decision}</span>
+                        {fb.corrected_verdict ? ` (${fb.corrected_verdict})` : ""}:{" "}
+                        {fb.note || "No note"}
+                      </div>
+                    ))}
+                  </div>
+                </CardContent>
+              </Card>
             </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <input
-                className="input"
-                placeholder="Corrected verdict (if disagreeing)..."
-                value={correctedVerdict}
-                onChange={(e) => setCorrectedVerdict(e.target.value)}
-              />
-              <textarea
-                className="textarea"
-                placeholder="Feedback note for AI accuracy tracking..."
-                value={feedbackNote}
-                onChange={(e) => setFeedbackNote(e.target.value)}
-              />
-              <div style={{ display: "flex", gap: 8 }}>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => submitFeedback("agree")}
-                  disabled={busy}
-                >
-                  Agree with AI
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  onClick={() => submitFeedback("disagree")}
-                  disabled={busy}
-                >
-                  Disagree
-                </button>
-              </div>
-            </div>
-
-            <SectionRule label="Recorded Feedback" />
-            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 10 }}>
-              {detail.feedback.map((fb) => (
-                <div key={fb.id} className="code-block">
-                  <strong>{fb.decision}</strong>
-                  {fb.corrected_verdict ? ` (${fb.corrected_verdict})` : ""}: {fb.note || "No note"}
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+          </TabsContent>
+        </Tabs>
       ) : null}
-    </Layout>
+    </div>
   );
 }

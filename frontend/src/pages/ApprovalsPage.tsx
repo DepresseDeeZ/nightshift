@@ -14,7 +14,7 @@ import {
 } from "@/components/SecurityWidgets";
 
 const APPROVAL_TABS = [
-  { key: "pending", label: "Pending" },
+  { key: "pending_approval", label: "Pending" },
   { key: "executed", label: "Executed" },
   { key: "rejected", label: "Rejected" },
   { key: "all", label: "All" },
@@ -23,7 +23,7 @@ const APPROVAL_TABS = [
 export function ApprovalsPage() {
   const navigate = useNavigate();
   const [items, setItems] = useState<ActionRequestItem[]>([]);
-  const [statusFilter, setStatusFilter] = useState("pending");
+  const [statusFilter, setStatusFilter] = useState("pending_approval");
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -124,7 +124,7 @@ export function ApprovalsPage() {
                   {item.is_simulated ? <Badge variant="secondary">Simulated</Badge> : null}
                   <StatusIndicator
                     tone={
-                      item.status === "pending"
+                      item.status === "pending_approval" || item.status === "pending"
                         ? "warning"
                         : item.status === "rejected"
                         ? "critical"
@@ -149,7 +149,7 @@ export function ApprovalsPage() {
                   >
                     Inspect Case
                   </Button>
-                  {item.status === "pending" ? (
+                  {item.status === "pending_approval" || item.status === "pending" ? (
                     <>
                       <Input
                         className="flex-1 min-w-[200px]"

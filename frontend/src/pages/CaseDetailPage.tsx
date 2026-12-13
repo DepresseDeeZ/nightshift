@@ -499,7 +499,7 @@ export function CaseDetailPage() {
                   </CardHeader>
                   <CardContent className="flex flex-col gap-3">
                     <p className="text-sm text-foreground">{act.reason}</p>
-                    {isMsp && act.status === "pending" ? (
+                    {isMsp && (act.status === "pending_approval" || act.status === "pending") ? (
                       <div className="flex flex-wrap items-center gap-2">
                         <Input
                           className="flex-1 min-w-[200px]"

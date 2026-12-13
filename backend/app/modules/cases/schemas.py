@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.modules.actions.schemas import ActionRequestOut
+from app.modules.ai_agent.schemas import InvestigationOut
 from app.modules.ingestion.schemas import SecurityEventOut
 
 
@@ -63,6 +65,8 @@ class CaseDetailOut(BaseModel):
     events: list[SecurityEventOut]
     comments: list[CaseCommentOut]
     feedback: list[CaseFeedbackOut]
+    investigations: list[InvestigationOut] = []
+    actions: list[ActionRequestOut] = []
 
 
 class CaseUpdateRequest(BaseModel):

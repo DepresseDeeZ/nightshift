@@ -28,6 +28,10 @@ class Settings(BaseSettings):
     seed_demo_data: bool = True
     rate_limit_auth_per_minute: int = 10
     rate_limit_api_per_minute: int = 120
+    llm_provider: Literal["mock", "openai_compatible"] = "mock"
+    llm_model: str = "mock-soc-v1"
+    llm_api_key: str = ""
+    llm_base_url: str = ""
 
     @model_validator(mode="after")
     def validate_production_safety(self) -> "Settings":

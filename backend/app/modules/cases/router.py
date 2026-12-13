@@ -13,7 +13,15 @@ from app.core.deps import (
     require_roles,
 )
 from app.core.rls import CLIENT_ROLES
-from app.db.models import Case, CaseComment, CaseEvent, CaseFeedback, SecurityEvent
+from app.db.models import (
+    ActionRequest,
+    Case,
+    CaseComment,
+    CaseEvent,
+    CaseFeedback,
+    Investigation,
+    SecurityEvent,
+)
 from app.modules.audit.service import write_audit_log
 from app.modules.cases.schemas import (
     CaseCommentCreate,
@@ -84,11 +92,27 @@ def get_case_detail(
             .order_by(CaseFeedback.created_at.desc())
         ).all()
     )
+    investigations = list(
+        db.scalars(
+            select(Investigation)
+            .where(Investigation.case_id == case.id)
+            .order_by(Investigation.created_at.desc())
+        ).all()
+    )
+    actions = list(
+        db.scalars(
+            select(ActionRequest)
+            .where(ActionRequest.case_id == case.id)
+            .order_by(ActionRequest.created_at.asc())
+        ).all()
+    )
     return CaseDetailOut(
         case=CaseSummaryOut.model_validate(case),
         events=events,
         comments=comments,
         feedback=feedback,
+        investigations=investigations,
+        actions=actions,
     )
 
 

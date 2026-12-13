@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.rls import RLSContext, apply_rls_context
 from app.db.session import get_session_factory
 from app.interfaces.job_dispatcher import PostgresJobDispatcher
+from app.modules.ai_agent.service import investigate_case
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("nightshift.worker")
@@ -27,7 +28,20 @@ def _handle_noop(db: Session, client_id: UUID, payload: dict) -> None:
     logger.info("Processed noop job for client=%s payload=%s", client_id, payload)
 
 
+def _handle_investigate_case(db: Session, client_id: UUID, payload: dict) -> None:
+    case_id = UUID(str(payload["case_id"]))
+    investigate_case(
+        db,
+        case_id=case_id,
+        actor_user_id=None,
+        actor_email="worker@nightshift.local",
+        actor_role="msp_technician",
+        ip_address=None,
+    )
+
+
 register_job_handler("noop", _handle_noop)
+register_job_handler("investigate_case", _handle_investigate_case)
 
 
 def process_one_job(session_factory=None) -> bool:

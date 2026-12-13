@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.deps import get_raw_db
 from app.core.rate_limit import rate_limit_api
+from app.modules.actions.router import router as actions_router
 from app.modules.audit.router import router as audit_router
 from app.modules.auth.router import router as auth_router
 from app.modules.cases.router import router as cases_router
@@ -50,3 +51,4 @@ app.include_router(audit_router, prefix="/api/v1", dependencies=api_dependencies
 app.include_router(ingestion_router, prefix="/api/v1", dependencies=api_dependencies)
 app.include_router(simulator_router, prefix="/api/v1", dependencies=api_dependencies)
 app.include_router(cases_router, prefix="/api/v1", dependencies=api_dependencies)
+app.include_router(actions_router, prefix="/api/v1", dependencies=api_dependencies)

@@ -14,6 +14,7 @@ const DEMO_USERS = [
   { label: "MSP Tech", email: "tech@nightshift.example", note: "MFA enabled" },
   { label: "Mittelbau IT", email: "it-lead@mittelbau.example", note: "Client portal" },
   { label: "Mittelbau MD", email: "md@mittelbau.example", note: "Monthly sign-off" },
+  { label: "Suedwind IT", email: "it-lead@suedwind.example", note: "Second client tenant" },
 ];
 
 export function LoginPage() {
@@ -111,7 +112,7 @@ export function LoginPage() {
             </CardTitle>
             <CardDescription>
               {mfaToken
-                ? "Enter the 6-digit TOTP code from your authenticator."
+                ? "Enter the 6-digit TOTP code or a recovery code."
                 : "Use your MSP or client portal account."}
             </CardDescription>
           </CardHeader>

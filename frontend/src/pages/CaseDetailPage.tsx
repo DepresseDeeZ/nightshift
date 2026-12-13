@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { apiRequest, CaseDetail, DeadlineItem } from "@/api/client";
+import { useAuth } from "@/context/AuthContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -19,10 +20,13 @@ import {
 
 export function CaseDetailPage() {
   const { caseId } = useParams<{ caseId: string }>();
+  const { isMsp } = useAuth();
   const navigate = useNavigate();
 
   const [detail, setDetail] = useState<CaseDetail | null>(null);
   const [deadlines, setDeadlines] = useState<DeadlineItem[]>([]);
+  const [activeTab, setActiveTab] = useState("investigation");
+  const [highlightedEventId, setHighlightedEventId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -56,6 +60,17 @@ export function CaseDetailPage() {
     loadAll();
   }, [caseId]);
 
+  const jumpToEvent = (eventId: string) => {
+    setHighlightedEventId(eventId);
+    setActiveTab("events");
+    window.setTimeout(() => {
+      const el = document.getElementById(`event-${eventId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }, 60);
+  };
+
   const runInvestigation = async () => {
     if (!caseId) return;
     setBusy(true);
@@ -72,18 +87,18 @@ export function CaseDetailPage() {
     }
   };
 
-  const updateStatus = async (newStatus: string) => {
+  const patchCase = async (patch: Record<string, unknown>) => {
     if (!caseId) return;
     setBusy(true);
     setError("");
     try {
       await apiRequest(`/cases/${caseId}`, {
         method: "PATCH",
-        body: JSON.stringify({ status: newStatus }),
+        body: JSON.stringify(patch),
       });
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update status");
+      setError(err instanceof Error ? err.message : "Failed to update case");
     } finally {
       setBusy(false);
     }
@@ -98,7 +113,7 @@ export function CaseDetailPage() {
         method: "POST",
         body: JSON.stringify({ report_type: reportType, language }),
       });
-      navigate("/reports");
+      navigate(`/reports?case_id=${caseId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to draft NIS2 report");
     } finally {
@@ -134,7 +149,7 @@ export function CaseDetailPage() {
         method: "POST",
         body: JSON.stringify({
           body: commentBody.trim(),
-          is_client_visible: commentVisible,
+          is_client_visible: isMsp ? commentVisible : true,
         }),
       });
       setCommentBody("");
@@ -184,6 +199,7 @@ export function CaseDetailPage() {
             {c ? <SeverityBadge severity={c.severity} /> : null}
             {c ? <Badge variant="outline">{c.case_number}</Badge> : null}
             {c?.is_potentially_reportable ? <Badge variant="high">NIS2 Reportable</Badge> : null}
+            {c?.gdpr_possible_breach ? <Badge variant="critical">GDPR Flagged</Badge> : null}
           </div>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             {c ? c.title : loading ? "Loading case..." : "Case"}
@@ -195,29 +211,46 @@ export function CaseDetailPage() {
           </p>
         </div>
 
-        {c ? (
+        {c && isMsp ? (
           <div className="flex flex-wrap items-center gap-2">
             <select
               className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground"
               value={c.status}
-              onChange={(e) => updateStatus(e.target.value)}
+              onChange={(e) => void patchCase({ status: e.target.value })}
               disabled={busy}
               aria-label="Case status"
             >
-              <option value="open">open</option>
-              <option value="investigating">investigating</option>
-              <option value="needs_human">needs_human</option>
-              <option value="contained">contained</option>
-              <option value="closed">closed</option>
+              <option value="open">Open</option>
+              <option value="investigating">Investigating</option>
+              <option value="needs_human">Needs Human</option>
+              <option value="contained">Contained</option>
+              <option value="resolved">Resolved</option>
+              <option value="false_positive">False Positive</option>
             </select>
             <Button
+              variant={c.is_potentially_reportable ? "secondary" : "outline"}
+              onClick={() =>
+                void patchCase({ is_potentially_reportable: !c.is_potentially_reportable })
+              }
+              disabled={busy}
+            >
+              {c.is_potentially_reportable ? "Reportable (NIS2)" : "Mark Reportable"}
+            </Button>
+            <Button
+              variant={c.gdpr_possible_breach ? "destructive" : "outline"}
+              onClick={() => void patchCase({ gdpr_possible_breach: !c.gdpr_possible_breach })}
+              disabled={busy}
+            >
+              {c.gdpr_possible_breach ? "GDPR Flagged" : "Flag GDPR Breach"}
+            </Button>
+            <Button
               variant="outline"
-              onClick={() => draftNis2("early_warning_24h", "de")}
+              onClick={() => void draftNis2("nis2_early_warning", "de")}
               disabled={busy}
             >
               Draft 24h NIS2 (DE)
             </Button>
-            <Button variant="default" onClick={runInvestigation} disabled={busy}>
+            <Button variant="default" onClick={() => void runInvestigation()} disabled={busy}>
               {busy ? "Working..." : "Run Investigation"}
             </Button>
           </div>
@@ -227,20 +260,37 @@ export function CaseDetailPage() {
       {error ? <ErrorBanner message={error} onRetry={loadAll} /> : null}
       {success ? <SuccessBanner message={success} /> : null}
 
-      {deadlines.length > 0 ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {deadlines.map((dl) => (
-            <LiveCountdownCard
-              key={dl.report_type}
-              dueAt={dl.due_at}
-              label={`${dl.label_en} (${dl.report_type})`}
-            />
-          ))}
-        </div>
+      {c?.is_potentially_reportable && deadlines.length > 0 ? (
+        <Card>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle>Statutory Reporting Countdowns (Drafts Only)</CardTitle>
+              <CardDescription>
+                Deadlines tick live from time of awareness. Humans always review and submit.
+              </CardDescription>
+            </div>
+            <Button
+              size="sm"
+              variant="default"
+              onClick={() => navigate(`/reports?case_id=${c.id}`)}
+            >
+              Open Report Editor
+            </Button>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {deadlines.map((dl) => (
+              <LiveCountdownCard
+                key={dl.report_type}
+                dueAt={dl.due_at}
+                label={`${dl.label_en} (${dl.report_type})`}
+              />
+            ))}
+          </CardContent>
+        </Card>
       ) : null}
 
       {detail ? (
-        <Tabs defaultValue="investigation">
+        <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList>
             <TabsTrigger value="investigation">Investigation</TabsTrigger>
             <TabsTrigger value="events">Events ({detail.events.length})</TabsTrigger>
@@ -292,8 +342,27 @@ export function CaseDetailPage() {
                       {latestInv.claims.map((cl, i) => (
                         <div key={i} className="border-b border-border pb-3 last:border-b-0 last:pb-0">
                           <div className="text-sm text-foreground">{cl.statement}</div>
-                          <div className="mt-1 font-mono text-[11px] text-muted-foreground">
-                            Evidence IDs: {cl.evidence_event_ids.join(", ") || "none"}
+                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-[11px] text-muted-foreground">
+                              Evidence:
+                            </span>
+                            {cl.evidence_event_ids.length === 0 ? (
+                              <span className="font-mono text-[11px] text-muted-foreground">
+                                none
+                              </span>
+                            ) : (
+                              cl.evidence_event_ids.map((eid) => (
+                                <Button
+                                  key={eid}
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-6 px-2 font-mono text-[11px]"
+                                  onClick={() => jumpToEvent(eid)}
+                                >
+                                  {eid.slice(0, 8)}
+                                </Button>
+                              ))
+                            )}
                           </div>
                         </div>
                       ))}
@@ -308,7 +377,14 @@ export function CaseDetailPage() {
                       {latestInv.timeline.map((t, i) => (
                         <div key={i} className="border-b border-border pb-3 last:border-b-0 last:pb-0">
                           <div className="font-mono text-[11px] text-muted-foreground">
-                            {t.timestamp} · {t.event_id}
+                            {t.timestamp} ·{" "}
+                            <button
+                              type="button"
+                              className="underline hover:text-foreground"
+                              onClick={() => jumpToEvent(t.event_id)}
+                            >
+                              {t.event_id.slice(0, 8)}
+                            </button>
                           </div>
                           <div className="text-sm text-foreground">{t.summary}</div>
                         </div>
@@ -356,8 +432,8 @@ export function CaseDetailPage() {
               <EmptyState
                 title="No investigation run yet"
                 description="Run the bounded investigation agent to correlate events, verify claims, and propose containment."
-                actionLabel="Run Investigation"
-                onAction={runInvestigation}
+                actionLabel={isMsp ? "Run Investigation" : undefined}
+                onAction={isMsp ? () => void runInvestigation() : undefined}
               />
             )}
           </TabsContent>
@@ -365,6 +441,9 @@ export function CaseDetailPage() {
           <TabsContent value="events">
             <InteractiveLogsTable
               emptyText="No OCSF events attached to this case."
+              expandedId={highlightedEventId}
+              highlightedId={highlightedEventId}
+              onToggleId={setHighlightedEventId}
               rows={detail.events.map((ev) => ({
                 id: ev.id,
                 timestamp: ev.event_time,
@@ -420,7 +499,7 @@ export function CaseDetailPage() {
                   </CardHeader>
                   <CardContent className="flex flex-col gap-3">
                     <p className="text-sm text-foreground">{act.reason}</p>
-                    {act.status === "pending" ? (
+                    {isMsp && act.status === "pending" ? (
                       <div className="flex flex-wrap items-center gap-2">
                         <Input
                           className="flex-1 min-w-[200px]"
@@ -433,7 +512,7 @@ export function CaseDetailPage() {
                         <Button
                           variant="destructive"
                           size="sm"
-                          onClick={() => decideAction(act.id, "reject")}
+                          onClick={() => void decideAction(act.id, "reject")}
                           disabled={busy}
                         >
                           Reject
@@ -441,7 +520,7 @@ export function CaseDetailPage() {
                         <Button
                           variant="default"
                           size="sm"
-                          onClick={() => decideAction(act.id, "approve")}
+                          onClick={() => void decideAction(act.id, "approve")}
                           disabled={busy}
                         >
                           Approve
@@ -455,7 +534,7 @@ export function CaseDetailPage() {
           </TabsContent>
 
           <TabsContent value="notes">
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <div className={`grid grid-cols-1 gap-4 ${isMsp ? "lg:grid-cols-2" : ""}`}>
               <Card>
                 <CardHeader>
                   <CardTitle>Case Comments</CardTitle>
@@ -468,14 +547,16 @@ export function CaseDetailPage() {
                       onChange={(e) => setCommentBody(e.target.value)}
                       required
                     />
-                    <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <input
-                        type="checkbox"
-                        checked={commentVisible}
-                        onChange={(e) => setCommentVisible(e.target.checked)}
-                      />
-                      Visible in Client Portal
-                    </label>
+                    {isMsp ? (
+                      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <input
+                          type="checkbox"
+                          checked={commentVisible}
+                          onChange={(e) => setCommentVisible(e.target.checked)}
+                        />
+                        Visible in Client Portal
+                      </label>
+                    ) : null}
                     <Button type="submit" variant="default" disabled={busy}>
                       Post Comment
                     </Button>
@@ -495,51 +576,53 @@ export function CaseDetailPage() {
                 </CardContent>
               </Card>
 
-              <Card>
-                <CardHeader>
-                  <CardTitle>Technician Verdict Feedback</CardTitle>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-4">
-                  <div className="flex flex-col gap-3">
-                    <Input
-                      placeholder="Corrected verdict (if disagreeing)..."
-                      value={correctedVerdict}
-                      onChange={(e) => setCorrectedVerdict(e.target.value)}
-                    />
-                    <Textarea
-                      placeholder="Feedback note for accuracy tracking..."
-                      value={feedbackNote}
-                      onChange={(e) => setFeedbackNote(e.target.value)}
-                    />
-                    <div className="flex gap-2">
-                      <Button
-                        variant="default"
-                        onClick={() => submitFeedback("agree")}
-                        disabled={busy}
-                      >
-                        Agree with AI
-                      </Button>
-                      <Button
-                        variant="destructive"
-                        onClick={() => submitFeedback("disagree")}
-                        disabled={busy}
-                      >
-                        Disagree
-                      </Button>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-2 border-t border-border pt-3">
-                    {detail.feedback.map((fb) => (
-                      <div key={fb.id} className="rounded border border-border bg-background p-3 text-xs">
-                        <span className="font-semibold text-foreground">{fb.decision}</span>
-                        {fb.corrected_verdict ? ` (${fb.corrected_verdict})` : ""}:{" "}
-                        {fb.note || "No note"}
+              {isMsp ? (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Technician Verdict Feedback</CardTitle>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-4">
+                    <div className="flex flex-col gap-3">
+                      <Input
+                        placeholder="Corrected verdict (if disagreeing)..."
+                        value={correctedVerdict}
+                        onChange={(e) => setCorrectedVerdict(e.target.value)}
+                      />
+                      <Textarea
+                        placeholder="Feedback note for accuracy tracking..."
+                        value={feedbackNote}
+                        onChange={(e) => setFeedbackNote(e.target.value)}
+                      />
+                      <div className="flex gap-2">
+                        <Button
+                          variant="default"
+                          onClick={() => void submitFeedback("agree")}
+                          disabled={busy}
+                        >
+                          Agree with AI
+                        </Button>
+                        <Button
+                          variant="destructive"
+                          onClick={() => void submitFeedback("disagree")}
+                          disabled={busy}
+                        >
+                          Disagree
+                        </Button>
                       </div>
-                    ))}
-                  </div>
-                </CardContent>
-              </Card>
+                    </div>
+
+                    <div className="flex flex-col gap-2 border-t border-border pt-3">
+                      {detail.feedback.map((fb) => (
+                        <div key={fb.id} className="rounded border border-border bg-background p-3 text-xs">
+                          <span className="font-semibold text-foreground">{fb.decision}</span>
+                          {fb.corrected_verdict ? ` (${fb.corrected_verdict})` : ""}:{" "}
+                          {fb.note || "No note"}
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              ) : null}
             </div>
           </TabsContent>
         </Tabs>

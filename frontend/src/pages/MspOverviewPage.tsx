@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { apiRequest, MspOverview } from "@/api/client";
+import { apiRequest, CaseSummary, MspOverview } from "@/api/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -26,6 +26,7 @@ type TenantTab = "all" | "attention" | "nis2";
 export function MspOverviewPage() {
   const navigate = useNavigate();
   const [data, setData] = useState<MspOverview | null>(null);
+  const [cases, setCases] = useState<CaseSummary[]>([]);
   const [tab, setTab] = useState<TenantTab>("all");
   const [loading, setLoading] = useState(true);
   const [simRunning, setSimRunning] = useState(false);
@@ -36,8 +37,12 @@ export function MspOverviewPage() {
     setLoading(true);
     setError("");
     try {
-      const res = await apiRequest<MspOverview>("/metrics/overview");
+      const [res, caseList] = await Promise.all([
+        apiRequest<MspOverview>("/metrics/overview"),
+        apiRequest<CaseSummary[]>("/cases"),
+      ]);
       setData(res);
+      setCases(caseList);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load operations overview");
     } finally {
@@ -54,12 +59,18 @@ export function MspOverviewPage() {
     setSimMessage("");
     setError("");
     try {
-      const runs = await apiRequest<Array<{ run_id: string; case_id: string }>>(
+      const runs = await apiRequest<Array<{ run_id: string; case_id: string | null }>>(
         "/simulator/run",
         { method: "POST", body: "{}" }
       );
+      const uniqueCases = Array.from(
+        new Set(runs.map((r) => r.case_id).filter((id): id is string => Boolean(id)))
+      );
+      for (const caseId of uniqueCases) {
+        await apiRequest(`/cases/${caseId}/investigate`, { method: "POST" });
+      }
       setSimMessage(
-        `Simulated ${runs.length} scenario${runs.length === 1 ? "" : "s"} and queued triage.`
+        `Simulated ${runs.length} scenario${runs.length === 1 ? "" : "s"} and investigated ${uniqueCases.length} case${uniqueCases.length === 1 ? "" : "s"}.`
       );
       await loadOverview();
     } catch (err) {
@@ -81,7 +92,12 @@ export function MspOverviewPage() {
     return true;
   });
 
-  const resolvedCount = Math.max(0, (data?.total_cases || 0) - (data?.open_cases || 0));
+  const sevCounts = {
+    critical: cases.filter((c) => c.severity === "critical").length,
+    high: cases.filter((c) => c.severity === "high").length,
+    medium: cases.filter((c) => c.severity === "medium").length,
+    low: cases.filter((c) => c.severity === "low").length,
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -106,7 +122,7 @@ export function MspOverviewPage() {
             disabled={simRunning}
             className="min-h-10"
           >
-            {simRunning ? "Running simulator..." : "Run Attack Simulator"}
+            {simRunning ? "Running Simulator..." : "Run Simulator (8 Scenarios)"}
           </Button>
         </div>
       </div>
@@ -124,27 +140,34 @@ export function MspOverviewPage() {
 
       {data ? (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
             <Card>
               <CardContent className="p-4">
-                <div className="text-xs text-muted-foreground">Open Cases</div>
+                <div className="text-xs text-muted-foreground">Protected Clients</div>
+                <div className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+                  {data.total_clients}
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">Isolated under RLS</div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <div className="text-xs text-muted-foreground">Open / Active Cases</div>
                 <div className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
                   {data.open_cases}
                 </div>
                 <div className="mt-1 text-xs text-muted-foreground">
-                  {data.needs_human_cases} awaiting human review
+                  {data.total_cases} total cases
                 </div>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="p-4">
-                <div className="text-xs text-muted-foreground">Critical Severity</div>
+                <div className="text-xs text-muted-foreground">Critical Cases</div>
                 <div className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
                   {data.critical_cases}
                 </div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  {data.total_cases} total correlated cases
-                </div>
+                <div className="mt-1 text-xs text-muted-foreground">Highest business impact</div>
               </CardContent>
             </Card>
             <Card>
@@ -153,20 +176,25 @@ export function MspOverviewPage() {
                 <div className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
                   {data.pending_approvals}
                 </div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  Containment requests in gate
-                </div>
+                <div className="mt-1 text-xs text-muted-foreground">Awaiting human OK</div>
               </CardContent>
             </Card>
             <Card>
               <CardContent className="p-4">
-                <div className="text-xs text-muted-foreground">NIS2 Reportable</div>
+                <div className="text-xs text-muted-foreground">Needs Human Review</div>
+                <div className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+                  {data.needs_human_cases}
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">Uncertain AI output</div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <div className="text-xs text-muted-foreground">Reportable (NIS2)</div>
                 <div className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
                   {data.reportable_cases}
                 </div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  24h and 72h clocks tracked
-                </div>
+                <div className="mt-1 text-xs text-muted-foreground">24h/72h clocks active</div>
               </CardContent>
             </Card>
           </div>
@@ -176,10 +204,10 @@ export function MspOverviewPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-semibold text-foreground">
-                    Case distribution across {data.total_clients} clients
+                    Severity distribution across {cases.length} cases
                   </h2>
                   <p className="text-xs text-muted-foreground">
-                    {data.total_cases} total cases grouped by severity and review state.
+                    Live breakdown by case severity across all managed clients.
                   </p>
                 </div>
                 <Badge variant="secondary">{data.total_investigations} AI runs</Badge>
@@ -188,25 +216,25 @@ export function MspOverviewPage() {
                 segments={[
                   {
                     label: "Critical",
-                    count: data.critical_cases,
+                    count: sevCounts.critical,
                     barClass: "bg-red-500",
                     dotClass: "bg-red-500",
                   },
                   {
-                    label: "Needs human",
-                    count: data.needs_human_cases,
+                    label: "High",
+                    count: sevCounts.high,
                     barClass: "bg-[#E78A53]",
                     dotClass: "bg-[#E78A53]",
                   },
                   {
-                    label: "Open",
-                    count: Math.max(0, data.open_cases - data.critical_cases),
+                    label: "Medium",
+                    count: sevCounts.medium,
                     barClass: "bg-zinc-400",
                     dotClass: "bg-zinc-400",
                   },
                   {
-                    label: "Resolved",
-                    count: resolvedCount,
+                    label: "Low",
+                    count: sevCounts.low,
                     barClass: "bg-emerald-500",
                     dotClass: "bg-emerald-500",
                   },
@@ -241,6 +269,7 @@ export function MspOverviewPage() {
                   <TableHead>Critical</TableHead>
                   <TableHead>Approvals</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>Views</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -288,6 +317,27 @@ export function MspOverviewPage() {
                             : "Nominal"
                         }
                       />
+                    </TableCell>
+                    <TableCell>
+                      <div
+                        className="flex items-center gap-1.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => navigate(`/queue?client_id=${c.client_id}`)}
+                        >
+                          Queue
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => navigate(`/portal?client_id=${c.client_id}`)}
+                        >
+                          Portal
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}

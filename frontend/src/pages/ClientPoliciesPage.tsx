@@ -143,6 +143,7 @@ export function ClientPoliciesPage() {
             <TableRow className="hover:bg-transparent">
               <TableHead>Containment Action</TableHead>
               <TableHead>Current Mode</TableHead>
+              <TableHead>Protected Targets</TableHead>
               <TableHead>Updated</TableHead>
               <TableHead>Mode</TableHead>
             </TableRow>
@@ -169,6 +170,9 @@ export function ClientPoliciesPage() {
                     }
                     label={p.mode}
                   />
+                </TableCell>
+                <TableCell className="max-w-xs font-mono text-[11px] text-muted-foreground break-all">
+                  {JSON.stringify(p.protected_targets)}
                 </TableCell>
                 <TableCell className="font-mono text-xs text-muted-foreground tabular-nums">
                   {new Date(p.updated_at).toLocaleString()}

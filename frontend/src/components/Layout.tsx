@@ -125,7 +125,12 @@ export function Layout({ children }: { children: ReactNode }) {
         { to: "/accuracy", label: "AI Accuracy", group: "Governance", icon: Activity },
         { to: "/portal", label: "Client Portal", group: "Client", icon: Building2 },
       ]
-    : [{ to: "/portal", label: "Client Portal", group: "Client", icon: Building2 }];
+    : [
+        { to: "/portal", label: "Client Portal", group: "Client", icon: Building2 },
+        { to: "/queue", label: "Company Incidents", group: "Client", icon: ListChecks },
+        { to: "/reports", label: "Reports", group: "Client", icon: FileText },
+        { to: "/audit", label: "Audit Log", group: "Client", icon: Clock },
+      ];
 
   const groups: Array<"Operations" | "Governance" | "Client"> = isMsp
     ? ["Operations", "Governance", "Client"]

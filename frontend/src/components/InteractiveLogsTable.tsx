@@ -25,11 +25,25 @@ function levelVariant(level: string): "critical" | "high" | "medium" | "low" | "
 export function InteractiveLogsTable({
   rows,
   emptyText = "No log records match the current filter.",
+  expandedId: controlledExpandedId,
+  highlightedId,
+  onToggleId,
 }: {
   rows: LogEntryRow[];
   emptyText?: string;
+  expandedId?: string | null;
+  highlightedId?: string | null;
+  onToggleId?: (id: string | null) => void;
 }) {
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [internalExpandedId, setInternalExpandedId] = useState<string | null>(null);
+  const expandedId =
+    controlledExpandedId !== undefined ? controlledExpandedId : internalExpandedId;
+
+  const toggleRow = (id: string) => {
+    const next = expandedId === id ? null : id;
+    if (onToggleId) onToggleId(next);
+    else setInternalExpandedId(next);
+  };
 
   if (rows.length === 0) {
     return (
@@ -43,12 +57,17 @@ export function InteractiveLogsTable({
     <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
       {rows.map((row) => {
         const isOpen = expandedId === row.id;
+        const isHighlighted = highlightedId === row.id;
         return (
-          <div key={row.id}>
+          <div
+            key={row.id}
+            id={`event-${row.id}`}
+            className={isHighlighted ? "ring-1 ring-inset ring-foreground bg-accent/40" : ""}
+          >
             <button
               type="button"
               aria-expanded={isOpen}
-              onClick={() => setExpandedId(isOpen ? null : row.id)}
+              onClick={() => toggleRow(row.id)}
               className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/60 min-h-11"
             >
               <ChevronDown

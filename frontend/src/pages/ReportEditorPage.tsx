@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { apiRequest, IncidentReport } from "@/api/client";
+import { useSearchParams } from "react-router-dom";
+import { apiRequest, CaseSummary, IncidentReport } from "@/api/client";
+import { useAuth } from "@/context/AuthContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,11 +16,21 @@ import {
 } from "@/components/SecurityWidgets";
 
 export function ReportEditorPage() {
+  const { isMsp } = useAuth();
+  const [searchParams] = useSearchParams();
+  const initialCaseId = searchParams.get("case_id") || "";
+
   const [reports, setReports] = useState<IncidentReport[]>([]);
+  const [cases, setCases] = useState<CaseSummary[]>([]);
   const [selectedId, setSelectedId] = useState("");
   const [title, setTitle] = useState("");
   const [markdown, setMarkdown] = useState("");
-  const [status, setStatus] = useState("draft");
+  const [status, setStatus] = useState<"draft" | "in_review">("draft");
+
+  const [newCaseId, setNewCaseId] = useState(initialCaseId);
+  const [newType, setNewType] = useState("nis2_early_warning");
+  const [newLang, setNewLang] = useState<"de" | "en">("de");
+
   const [exportedMd, setExportedMd] = useState("");
   const [exportedName, setExportedName] = useState("");
   const [loading, setLoading] = useState(true);
@@ -30,7 +42,7 @@ export function ReportEditorPage() {
     setSelectedId(r.id);
     setTitle(r.title);
     setMarkdown(r.content_markdown);
-    setStatus(r.status);
+    setStatus(r.status === "in_review" ? "in_review" : "draft");
     setExportedMd("");
     setExportedName("");
   };
@@ -39,10 +51,17 @@ export function ReportEditorPage() {
     setLoading(true);
     setError("");
     try {
-      const res = await apiRequest<IncidentReport[]>("/reports");
-      setReports(res);
-      if (res.length > 0 && !selectedId) {
-        selectReport(res[0]);
+      const [repRes, caseRes] = await Promise.all([
+        apiRequest<IncidentReport[]>("/reports"),
+        apiRequest<CaseSummary[]>("/cases"),
+      ]);
+      setReports(repRes);
+      setCases(caseRes);
+      if (!newCaseId && caseRes.length > 0) {
+        setNewCaseId(caseRes[0].id);
+      }
+      if (repRes.length > 0 && !selectedId) {
+        selectReport(repRes[0]);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load reports");
@@ -52,8 +71,28 @@ export function ReportEditorPage() {
   };
 
   useEffect(() => {
-    loadReports();
+    void loadReports();
   }, []);
+
+  const createDraft = async () => {
+    if (!newCaseId) return;
+    setBusy(true);
+    setError("");
+    setSuccess("");
+    try {
+      const created = await apiRequest<IncidentReport>(`/cases/${newCaseId}/reports/draft`, {
+        method: "POST",
+        body: JSON.stringify({ report_type: newType, language: newLang }),
+      });
+      setReports((prev) => [created, ...prev]);
+      selectReport(created);
+      setSuccess("Draft created. Review carefully before exporting.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to create draft");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const saveReport = async () => {
     if (!selectedId) return;
@@ -70,6 +109,7 @@ export function ReportEditorPage() {
         }),
       });
       setReports((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      selectReport(updated);
       setSuccess("Draft saved.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save report");
@@ -88,9 +128,16 @@ export function ReportEditorPage() {
         `/reports/${selectedId}/export`,
         { method: "POST" }
       );
+      const blob = new Blob([res.content_markdown], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = res.filename;
+      link.click();
+      URL.revokeObjectURL(url);
       setExportedName(res.filename);
       setExportedMd(res.content_markdown);
-      setSuccess(`Exported ${res.filename}.`);
+      setSuccess(`Exported ${res.filename}. Remember: NightShift never auto-submits.`);
       await loadReports();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to export report");
@@ -104,23 +151,75 @@ export function ReportEditorPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-            NIS2 Incident Reports
+            NIS2 & GDPR Report Editor
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Edit and export DE/EN drafts for 24h early warnings, 72h notifications, and final reports.
+            Generate German (DE) or English (EN) drafts for BSIG § 32 and GDPR Art. 33 review.
           </p>
         </div>
         {selectedId ? (
           <div className="flex gap-2">
-            <Button variant="outline" onClick={saveReport} disabled={busy}>
-              Save Draft
-            </Button>
+            {isMsp ? (
+              <Button variant="outline" onClick={saveReport} disabled={busy}>
+                Save Draft
+              </Button>
+            ) : null}
             <Button variant="default" onClick={exportReport} disabled={busy}>
-              Export Markdown
+              Export Draft (.md)
             </Button>
           </div>
         ) : null}
       </div>
+
+      <div
+        role="note"
+        className="rounded-md border border-orange-500/35 bg-orange-500/10 px-4 py-3 text-xs text-orange-800 dark:text-[#E78A53]"
+      >
+        <strong>DRAFT ONLY:</strong> NightShift never submits reports to the BSI or any data
+        protection authority. A responsible human must review, edit, and submit manually.
+      </div>
+
+      {isMsp ? (
+        <Card>
+          <CardContent className="flex flex-wrap items-center gap-2 p-4">
+            <select
+              aria-label="Select case for draft"
+              className="h-9 min-w-[220px] flex-1 rounded-md border border-input bg-background px-3 text-xs text-foreground"
+              value={newCaseId}
+              onChange={(e) => setNewCaseId(e.target.value)}
+            >
+              {cases.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.case_number} | {c.title}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Report type"
+              className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground"
+              value={newType}
+              onChange={(e) => setNewType(e.target.value)}
+            >
+              <option value="nis2_early_warning">NIS2 Early Warning (24h)</option>
+              <option value="nis2_notification">NIS2 Notification (72h)</option>
+              <option value="nis2_final">NIS2 Final Report (1 month)</option>
+              <option value="gdpr_breach">GDPR Breach Note (72h)</option>
+            </select>
+            <select
+              aria-label="Report language"
+              className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground"
+              value={newLang}
+              onChange={(e) => setNewLang(e.target.value as "de" | "en")}
+            >
+              <option value="de">Deutsch (DE)</option>
+              <option value="en">English (EN)</option>
+            </select>
+            <Button variant="default" onClick={createDraft} disabled={busy || !newCaseId}>
+              Generate Draft
+            </Button>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {error ? <ErrorBanner message={error} onRetry={loadReports} /> : null}
       {success ? <SuccessBanner message={success} /> : null}
@@ -133,14 +232,14 @@ export function ReportEditorPage() {
         </Card>
       ) : reports.length === 0 ? (
         <EmptyState
-          title="No NIS2 drafts yet"
-          description="Open any reportable case in the Queue and click Draft 24h NIS2 (DE) to create a draft."
+          title="No report drafts yet"
+          description="Pick a case above and click Generate Draft to create a DE or EN NIS2/GDPR draft."
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[300px_1fr]">
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle>Drafts ({reports.length})</CardTitle>
+              <CardTitle>Saved Drafts ({reports.length})</CardTitle>
             </CardHeader>
             <CardContent className="flex flex-col gap-2">
               {reports.map((r) => (
@@ -163,7 +262,7 @@ export function ReportEditorPage() {
                       {r.report_type}
                     </span>
                     <StatusIndicator
-                      tone={r.status === "exported" ? "success" : "warning"}
+                      tone={r.status === "in_review" ? "success" : "warning"}
                       label={r.status}
                     />
                   </div>
@@ -183,6 +282,7 @@ export function ReportEditorPage() {
                         id="report-title"
                         value={title}
                         onChange={(e) => setTitle(e.target.value)}
+                        disabled={!isMsp}
                       />
                     </div>
                     <div className="flex flex-col gap-1.5">
@@ -191,11 +291,11 @@ export function ReportEditorPage() {
                         id="report-status"
                         className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground"
                         value={status}
-                        onChange={(e) => setStatus(e.target.value)}
+                        onChange={(e) => setStatus(e.target.value as "draft" | "in_review")}
+                        disabled={!isMsp}
                       >
                         <option value="draft">draft</option>
-                        <option value="ready">ready</option>
-                        <option value="exported">exported</option>
+                        <option value="in_review">in_review</option>
                       </select>
                     </div>
                   </div>
@@ -207,6 +307,7 @@ export function ReportEditorPage() {
                       className="min-h-[340px] font-mono text-xs"
                       value={markdown}
                       onChange={(e) => setMarkdown(e.target.value)}
+                      disabled={!isMsp}
                     />
                   </div>
 

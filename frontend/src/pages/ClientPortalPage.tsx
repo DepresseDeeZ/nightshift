@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import {
   apiRequest,
   ClientItem,
@@ -6,6 +7,7 @@ import {
   PortalIncident,
 } from "@/api/client";
 import { useAuth } from "@/context/AuthContext";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -27,8 +29,12 @@ import {
 
 export function ClientPortalPage() {
   const { user, isMsp } = useAuth();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialClientId = searchParams.get("client_id") || user?.client_id || "";
+
   const [clients, setClients] = useState<ClientItem[]>([]);
-  const [clientId, setClientId] = useState(user?.client_id || "");
+  const [clientId, setClientId] = useState(initialClientId);
   const [incidents, setIncidents] = useState<PortalIncident[]>([]);
   const [summary, setSummary] = useState<MonthlySummary | null>(null);
   const [signoffNote, setSignoffNote] = useState("");
@@ -68,7 +74,7 @@ export function ClientPortalPage() {
 
   useEffect(() => {
     if (clientId || !isMsp) {
-      loadPortal(clientId);
+      void loadPortal(clientId);
     }
   }, [clientId, isMsp]);
 
@@ -98,6 +104,11 @@ export function ClientPortalPage() {
   };
 
   const canSignOff = user?.role === "client_md" || user?.role === "msp_admin";
+  const resolutionRate = summary
+    ? summary.total_incidents > 0
+      ? Math.round((summary.contained_or_resolved / summary.total_incidents) * 100)
+      : 100
+    : 0;
 
   return (
     <div className="flex flex-col gap-6">
@@ -115,7 +126,11 @@ export function ClientPortalPage() {
           <select
             className="h-9 rounded-md border border-input bg-background px-3 text-xs text-foreground"
             value={clientId}
-            onChange={(e) => setClientId(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setClientId(next);
+              setSearchParams(next ? { client_id: next } : {});
+            }}
             aria-label="Preview client portal"
           >
             {clients.map((c) => (
@@ -127,12 +142,23 @@ export function ClientPortalPage() {
         ) : null}
       </div>
 
-      {error ? <ErrorBanner message={error} onRetry={() => loadPortal(clientId)} /> : null}
+      {error ? <ErrorBanner message={error} onRetry={() => void loadPortal(clientId)} /> : null}
       {success ? <SuccessBanner message={success} /> : null}
 
       {summary ? (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-5">
+            <Card>
+              <CardContent className="p-4">
+                <div className="text-xs text-muted-foreground">Handled Rate</div>
+                <div className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+                  {resolutionRate}%
+                </div>
+                <div className="mt-1 text-xs text-muted-foreground">
+                  {summary.contained_or_resolved} of {summary.total_incidents}
+                </div>
+              </CardContent>
+            </Card>
             <Card>
               <CardContent className="p-4">
                 <div className="text-xs text-muted-foreground">Monthly Incidents</div>
@@ -155,13 +181,11 @@ export function ClientPortalPage() {
             </Card>
             <Card>
               <CardContent className="p-4">
-                <div className="text-xs text-muted-foreground">Contained / Resolved</div>
+                <div className="text-xs text-muted-foreground">Actions (Simulated)</div>
                 <div className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
-                  {summary.contained_or_resolved}
+                  {summary.actions_executed_simulated}
                 </div>
-                <div className="mt-1 text-xs text-muted-foreground">
-                  {summary.actions_executed_simulated} containment actions
-                </div>
+                <div className="mt-1 text-xs text-muted-foreground">Containment executed</div>
               </CardContent>
             </Card>
             <Card>
@@ -185,10 +209,10 @@ export function ClientPortalPage() {
               </div>
               <StatusIndicator
                 tone={summary.signoff ? "success" : "warning"}
-                label={summary.signoff ? "Signed Off" : "Pending"}
+                label={summary.signoff ? "Signed Off" : "Pending MD Sign-off"}
               />
             </CardHeader>
-            <CardContent>
+            <CardContent className="flex flex-col gap-3">
               {summary.signoff ? (
                 <SuccessBanner
                   message={`Signed off by ${summary.signoff.signed_off_email} on ${
@@ -197,23 +221,29 @@ export function ClientPortalPage() {
                       : "n/a"
                   }${summary.signoff.note ? ` (${summary.signoff.note})` : ""}`}
                 />
-              ) : canSignOff ? (
+              ) : null}
+
+              {canSignOff ? (
                 <form onSubmit={handleSignoff} className="flex flex-wrap gap-2">
                   <Input
                     className="flex-1 min-w-[220px]"
-                    placeholder="Optional sign-off note..."
+                    placeholder="Executive oversight note (optional)"
                     value={signoffNote}
                     onChange={(e) => setSignoffNote(e.target.value)}
                   />
                   <Button type="submit" variant="default" disabled={busy}>
-                    {busy ? "Recording..." : "Sign Off Monthly Summary"}
+                    {busy
+                      ? "Recording..."
+                      : summary.signoff
+                      ? "Update MD Sign-Off"
+                      : "Sign Off Monthly Summary"}
                   </Button>
                 </form>
-              ) : (
+              ) : !summary.signoff ? (
                 <p className="text-xs text-muted-foreground">
                   Only the Managing Director (`client_md`) or MSP Admin can record monthly sign-off.
                 </p>
-              )}
+              ) : null}
             </CardContent>
           </Card>
         </>
@@ -239,7 +269,7 @@ export function ClientPortalPage() {
               <TableHead>Severity</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Actions</TableHead>
-              <TableHead>Updated</TableHead>
+              <TableHead>Details</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -247,8 +277,16 @@ export function ClientPortalPage() {
               <TableRow key={inc.case_id}>
                 <TableCell>
                   <div className="font-medium text-foreground">{inc.title}</div>
-                  <div className="font-mono text-[11px] text-muted-foreground">
-                    {inc.case_number}
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      {inc.case_number}
+                    </span>
+                    {inc.is_potentially_reportable ? (
+                      <Badge variant="high">Reportable</Badge>
+                    ) : null}
+                    {inc.gdpr_possible_breach ? (
+                      <Badge variant="critical">GDPR</Badge>
+                    ) : null}
                   </div>
                 </TableCell>
                 <TableCell className="max-w-md text-xs text-muted-foreground">
@@ -260,7 +298,9 @@ export function ClientPortalPage() {
                 <TableCell>
                   <StatusIndicator
                     tone={
-                      inc.status === "contained" || inc.status === "closed"
+                      inc.status === "contained" ||
+                      inc.status === "closed" ||
+                      inc.status === "resolved"
                         ? "success"
                         : "warning"
                     }
@@ -270,8 +310,14 @@ export function ClientPortalPage() {
                 <TableCell className="font-mono text-xs tabular-nums">
                   {inc.actions_executed} exec / {inc.actions_pending} pend
                 </TableCell>
-                <TableCell className="font-mono text-xs text-muted-foreground tabular-nums">
-                  {new Date(inc.last_event_at).toLocaleString()}
+                <TableCell>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => navigate(`/cases/${inc.case_id}`)}
+                  >
+                    Inspect Details
+                  </Button>
                 </TableCell>
               </TableRow>
             ))}

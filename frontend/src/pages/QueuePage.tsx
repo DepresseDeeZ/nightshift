@@ -24,7 +24,8 @@ const STATUS_TABS = [
   { key: "investigating", label: "Investigating" },
   { key: "needs_human", label: "Needs human" },
   { key: "contained", label: "Contained" },
-  { key: "closed", label: "Closed" },
+  { key: "resolved", label: "Resolved" },
+  { key: "false_positive", label: "False positive" },
 ];
 
 export function QueuePage() {

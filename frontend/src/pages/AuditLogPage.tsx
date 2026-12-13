@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiRequest, AuditLogItem } from "@/api/client";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InteractiveLogsTable } from "@/components/InteractiveLogsTable";
 import { ErrorBanner } from "@/components/SecurityWidgets";
@@ -35,17 +36,23 @@ export function AuditLogPage() {
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Append-only trail of logins, MFA checks, policy updates, approvals, and report exports.
+            Updates and deletes are blocked at the PostgreSQL trigger level.
           </p>
         </div>
 
-        <Input
-          type="search"
-          placeholder="Filter by action (login, policy, report)..."
-          value={actionFilter}
-          onChange={(e) => setActionFilter(e.target.value)}
-          aria-label="Filter audit logs by action"
-          className="w-64 text-xs"
-        />
+        <div className="flex items-center gap-2">
+          <Input
+            type="search"
+            placeholder="Filter by action (login, policy, report)..."
+            value={actionFilter}
+            onChange={(e) => setActionFilter(e.target.value)}
+            aria-label="Filter audit logs by action"
+            className="w-64 text-xs"
+          />
+          <Button variant="default" onClick={loadLogs} disabled={loading}>
+            Refresh
+          </Button>
+        </div>
       </div>
 
       {error ? <ErrorBanner message={error} onRetry={loadLogs} /> : null}
@@ -68,7 +75,10 @@ export function AuditLogPage() {
             status: row.outcome,
             meta: [
               { label: "Role", value: row.actor_role || "service" },
-              { label: "Target", value: `${row.target_type}${row.target_id ? `:${row.target_id}` : ""}` },
+              {
+                label: "Target",
+                value: `${row.target_type}${row.target_id ? `:${row.target_id}` : ""}`,
+              },
               { label: "Action", value: row.action },
             ],
             payload: row.details,

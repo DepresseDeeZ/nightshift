@@ -9,10 +9,13 @@ from app.core.config import get_settings
 
 @lru_cache
 def get_app_engine() -> Engine:
+    url = get_settings().database_url
+    connect_args = {"prepare_threshold": None} if "-pooler." in url else {}
     return create_engine(
-        get_settings().database_url,
+        url,
         pool_pre_ping=True,
         pool_recycle=300,
+        connect_args=connect_args,
     )
 
 

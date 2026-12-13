@@ -1,0 +1,8 @@
+services:
+  api:
+    depends_on: !reset []
+
+  worker:
+    depends_on: !reset
+      api:
+        condition: service_started

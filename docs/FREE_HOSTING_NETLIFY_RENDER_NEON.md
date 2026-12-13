@@ -6,19 +6,23 @@ NightShift runs its React frontend on **Netlify Free** (`https://nightshift.uman
 
 ## 1. Create the Free PostgreSQL Database (Neon)
 
-1. Sign in at `https://neon.tech` and create a free project named `nightshift`.
-2. Copy the default owner connection string (looks like `postgresql://neondb_owner:...@.../neondb?sslmode=require`) and convert the driver prefix to `postgresql+psycopg://` for `DATABASE_OWNER_URL`.
-3. Open the **Neon SQL Editor** and run these statements to create the non-superuser `nightshift_app` role (`NOBYPASSRLS`) so PostgreSQL Row-Level Security is enforced:
+1. Sign in at `https://neon.tech` and create a free project named `nightshift` (or link an existing project via `neon init` + `neon deploy`, which writes `.env.local`).
+2. Bootstrap the non-superuser `nightshift_app` role (`NOBYPASSRLS`) and generate `.env.neon` (git-ignored) with separated `DATABASE_OWNER_URL` and `DATABASE_URL`:
 
-```sql
-CREATE ROLE nightshift_app LOGIN PASSWORD 'REPLACE_WITH_STRONG_PASSWORD' NOBYPASSRLS;
-GRANT CONNECT ON DATABASE neondb TO nightshift_app;
-GRANT USAGE ON SCHEMA public TO nightshift_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO nightshift_app;
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO nightshift_app;
+```powershell
+docker compose build api
+docker run --rm --env-file .env.local -v "${PWD}:/work" nightshift-api `
+  python -m app.db.bootstrap_neon_rls --write-env /work/.env.neon
 ```
 
-4. Build `DATABASE_URL` by replacing the user and password in your Neon string with `nightshift_app:REPLACE_WITH_STRONG_PASSWORD` (keeping `postgresql+psycopg://` and `?sslmode=require`).
+3. To run the local Docker stack (`api`, `worker`, `web`) directly against Neon with strict RLS enforcement:
+
+```powershell
+docker compose stop postgres
+docker compose -f docker-compose.yml -f docker-compose.neon.yml --env-file .env.neon up -d --force-recreate api worker web
+```
+
+4. `.env.neon` also holds the exact `DATABASE_OWNER_URL` (`neondb_owner`, unpooled) and `DATABASE_URL` (`nightshift_app`, pooled) values to paste into Render Free below.
 
 ---
 
@@ -27,7 +31,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ni
 1. Sign in at `https://render.com` with GitHub.
 2. Click **New -> Blueprint** and select `DepresseDeeZ/nightshift`.
 3. Render reads [render.yaml](../render.yaml) and creates `nightshift-api` on the **Free** plan.
-4. Paste your two Neon strings into:
+4. Paste your two values from `.env.neon` into:
    - `DATABASE_OWNER_URL`
    - `DATABASE_URL`
 5. Click **Apply** and wait for `/health` to return `{"status":"ok","database":"ok","db_user":"nightshift_app"}`.

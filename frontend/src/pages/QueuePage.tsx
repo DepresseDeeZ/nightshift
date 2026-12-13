@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiRequest, CaseSummary, ClientItem } from "../api/client";
+import { SectionRule } from "../components/SecurityWidgets";
 
 export function QueuePage() {
   const navigate = useNavigate();
@@ -47,7 +48,8 @@ export function QueuePage() {
         <div>
           <h1>Incident Queue</h1>
           <p className="page-subtitle">
-            Prioritized by severity, business impact, and NIS2 regulatory scope.
+            Unified queue sorted by priority score (severity, business impact, and NIS2 scope).
+            Click any row to inspect evidence and approve actions.
           </p>
         </div>
       </div>
@@ -110,13 +112,15 @@ export function QueuePage() {
         </div>
       </section>
 
+      <SectionRule label={`Cases (${cases.length})`} />
+
       {error && <div className="banner banner-error">{error}</div>}
 
       <section className="card">
         {loading ? (
           <p>Loading incident queue...</p>
         ) : cases.length === 0 ? (
-          <p>No cases match the current filters.</p>
+          <p>No cases match the current filters. Try clearing a filter above.</p>
         ) : (
           <div className="table-wrap">
             <table>
@@ -124,7 +128,7 @@ export function QueuePage() {
                 <tr>
                   <th>Case</th>
                   <th>Client</th>
-                  <th>Title</th>
+                  <th>Title & Target</th>
                   <th>Priority</th>
                   <th>Severity</th>
                   <th>Status</th>
@@ -146,7 +150,20 @@ export function QueuePage() {
                         {c.primary_actor || c.primary_device || c.rule_code}
                       </div>
                     </td>
-                    <td className="mono">{c.priority_score}</td>
+                    <td>
+                      <div className="priority-meter mono">
+                        <span>{c.priority_score}</span>
+                        <span className="priority-track" aria-hidden="true">
+                          <span
+                            className="priority-fill"
+                            style={{
+                              display: "block",
+                              width: `${Math.min(100, c.priority_score)}%`,
+                            }}
+                          />
+                        </span>
+                      </div>
+                    </td>
                     <td>
                       <span className={`badge badge-${c.severity}`}>{c.severity}</span>
                     </td>

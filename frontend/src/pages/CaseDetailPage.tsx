@@ -1,16 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { apiRequest, CaseDetail, DeadlineItem } from "../api/client";
+import { LiveCountdownWidget, SectionRule } from "../components/SecurityWidgets";
 import { useAuth } from "../context/AuthContext";
-
-function formatRemaining(seconds: number): string {
-  const abs = Math.abs(seconds);
-  const days = Math.floor(abs / 86400);
-  const hours = Math.floor((abs % 86400) / 3600);
-  const mins = Math.floor((abs % 3600) / 60);
-  const prefix = seconds < 0 ? "OVERDUE by " : "";
-  return `${prefix}${days}d ${hours}h ${mins}m`;
-}
 
 export function CaseDetailPage() {
   const { caseId } = useParams<{ caseId: string }>();
@@ -48,6 +40,14 @@ export function CaseDetailPage() {
   useEffect(() => {
     void loadCase();
   }, [caseId]);
+
+  const jumpToEvent = (eventId: string) => {
+    setHighlightedEventId(eventId);
+    const el = document.getElementById(`event-${eventId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  };
 
   const runInvestigation = async () => {
     if (!caseId) return;
@@ -200,28 +200,30 @@ export function CaseDetailPage() {
       {error && <div className="banner banner-error">{error}</div>}
 
       {c.is_potentially_reportable && deadlines.length > 0 && (
-        <section className="card">
-          <div className="inline-controls" style={{ justifyContent: "space-between" }}>
-            <h2 style={{ margin: 0 }}>Statutory Reporting Deadlines (Drafts Only)</h2>
-            <Link to={`/reports?case_id=${c.id}`} className="btn">
-              Open Report Editor
-            </Link>
-          </div>
-          <div className="kpi-grid" style={{ marginTop: "0.75rem" }}>
-            {deadlines.map((d) => (
-              <div key={d.report_type} className="kpi-card">
-                <div className="kpi-label">{d.label_en}</div>
-                <div className="mono" style={{ fontWeight: 700 }}>
-                  {formatRemaining(d.remaining_seconds)}
-                </div>
-                <div className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
-                  Due: {new Date(d.due_at).toLocaleString()}
-                </div>
+        <>
+          <SectionRule label="Live Regulatory Deadlines" />
+          <section className="card form-stack">
+            <div className="inline-controls" style={{ justifyContent: "space-between" }}>
+              <div>
+                <h2 style={{ margin: 0 }}>Statutory Reporting Countdowns (Drafts Only)</h2>
+                <p className="section-intro" style={{ marginBottom: 0 }}>
+                  Deadlines tick live from time of awareness. Humans always review and submit.
+                </p>
               </div>
-            ))}
-          </div>
-        </section>
+              <Link to={`/reports?case_id=${c.id}`} className="btn btn-primary">
+                Open Report Editor
+              </Link>
+            </div>
+            <div className="kpi-grid">
+              {deadlines.map((d) => (
+                <LiveCountdownWidget key={d.report_type} label={d.label_en} dueAt={d.due_at} />
+              ))}
+            </div>
+          </section>
+        </>
       )}
+
+      <SectionRule label="Investigation & Containment" />
 
       <div className="split-grid">
         <div className="form-stack">
@@ -244,34 +246,33 @@ export function CaseDetailPage() {
                   <span className="mono">
                     Confidence: {Math.round((latestInv.confidence || 0) * 100)}%
                   </span>
-                  <span className="mono">
+                  <span className="mono" style={{ color: "var(--text-muted)" }}>
                     {latestInv.provider}/{latestInv.model}
                   </span>
                 </div>
                 <p style={{ margin: 0 }}>{latestInv.summary}</p>
 
-                <div>
-                  <h3>Evidence-Linked Claims</h3>
-                  <div className="form-stack">
-                    {latestInv.claims.map((claim, idx) => (
-                      <div key={idx} className="banner">
-                        <div>{claim.statement}</div>
-                        <div className="inline-controls" style={{ marginTop: "0.4rem" }}>
-                          {claim.evidence_event_ids.map((eid) => (
-                            <button
-                              key={eid}
-                              type="button"
-                              className="btn mono"
-                              style={{ minHeight: "28px", fontSize: "0.75rem" }}
-                              onClick={() => setHighlightedEventId(eid)}
-                            >
-                              Event {eid.slice(0, 8)}
-                            </button>
-                          ))}
-                        </div>
+                <SectionRule label="Evidence-Linked Claims" />
+
+                <div className="form-stack">
+                  {latestInv.claims.map((claim, idx) => (
+                    <div key={idx} className="banner">
+                      <div>{claim.statement}</div>
+                      <div className="inline-controls" style={{ marginTop: "0.45rem" }}>
+                        {claim.evidence_event_ids.map((eid) => (
+                          <button
+                            key={eid}
+                            type="button"
+                            className="btn mono"
+                            style={{ minHeight: "30px", fontSize: "0.75rem" }}
+                            onClick={() => jumpToEvent(eid)}
+                          >
+                            Jump to Event {eid.slice(0, 8)}
+                          </button>
+                        ))}
                       </div>
-                    ))}
-                  </div>
+                    </div>
+                  ))}
                 </div>
 
                 <details>
@@ -297,15 +298,15 @@ export function CaseDetailPage() {
 
           <section className="card">
             <h2>Event Timeline ({events.length})</h2>
+            <p className="section-intro">
+              Chronological OCSF-normalized telemetry linked to this case.
+            </p>
             <div className="form-stack">
               {events.map((ev) => (
                 <div
                   key={ev.id}
-                  className="banner"
-                  style={{
-                    borderColor:
-                      highlightedEventId === ev.id ? "var(--accent)" : "var(--border-subtle)",
-                  }}
+                  id={`event-${ev.id}`}
+                  className={`banner ${highlightedEventId === ev.id ? "event-highlight" : ""}`}
                 >
                   <div className="inline-controls" style={{ justifyContent: "space-between" }}>
                     <span className="mono" style={{ fontWeight: 700 }}>
@@ -316,7 +317,10 @@ export function CaseDetailPage() {
                     </span>
                   </div>
                   <div style={{ marginTop: "0.35rem" }}>{ev.message}</div>
-                  <div className="mono" style={{ fontSize: "0.76rem", color: "var(--text-muted)", marginTop: "0.3rem" }}>
+                  <div
+                    className="mono"
+                    style={{ fontSize: "0.76rem", color: "var(--text-muted)", marginTop: "0.3rem" }}
+                  >
                     ID: {ev.id} | Actor: {ev.actor_email || "-"} | Device: {ev.device_id || "-"} | IP:{" "}
                     {ev.src_ip || "-"}
                   </div>
@@ -329,6 +333,9 @@ export function CaseDetailPage() {
         <div className="form-stack">
           <section className="card form-stack">
             <h2>Response Actions (Simulated V1)</h2>
+            <p className="section-intro" style={{ marginBottom: 0 }}>
+              Every action is evaluated against the client&apos;s policy before execution.
+            </p>
             {actions.length === 0 ? (
               <p>No containment actions recommended.</p>
             ) : (
@@ -416,7 +423,10 @@ export function CaseDetailPage() {
             <h2>Case Comments ({comments.length})</h2>
             {comments.map((cm) => (
               <div key={cm.id} className="banner">
-                <div className="inline-controls" style={{ justifyContent: "space-between", fontSize: "0.78rem" }}>
+                <div
+                  className="inline-controls"
+                  style={{ justifyContent: "space-between", fontSize: "0.78rem" }}
+                >
                   <strong>{cm.author_email}</strong>
                   <span className="badge badge-medium">
                     {cm.is_client_visible ? "Client Visible" : "MSP Internal"}

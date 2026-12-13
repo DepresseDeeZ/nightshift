@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { apiRequest, CaseSummary, IncidentReport } from "../api/client";
+import { SectionRule } from "../components/SecurityWidgets";
 import { useAuth } from "../context/AuthContext";
 
 export function ReportEditorPage() {
@@ -24,6 +25,13 @@ export function ReportEditorPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const selectReport = (r: IncidentReport) => {
+    setSelectedReport(r);
+    setEditTitle(r.title);
+    setEditMarkdown(r.content_markdown);
+    setEditStatus(r.status === "in_review" ? "in_review" : "draft");
+  };
+
   const loadData = async () => {
     setLoading(true);
     setError(null);
@@ -45,13 +53,6 @@ export function ReportEditorPage() {
     } finally {
       setLoading(false);
     }
-  };
-
-  const selectReport = (r: IncidentReport) => {
-    setSelectedReport(r);
-    setEditTitle(r.title);
-    setEditMarkdown(r.content_markdown);
-    setEditStatus(r.status === "in_review" ? "in_review" : "draft");
   };
 
   useEffect(() => {
@@ -132,7 +133,7 @@ export function ReportEditorPage() {
         <div>
           <h1>NIS2 & GDPR Report Editor</h1>
           <p className="page-subtitle">
-            German (DE) and English (EN) statutory drafts for human review and manual export.
+            Generate German (DE) or English (EN) drafts for BSIG § 32 and GDPR Art. 33 review.
           </p>
         </div>
       </div>
@@ -188,13 +189,15 @@ export function ReportEditorPage() {
       {notice && <div className="banner">{notice}</div>}
       {error && <div className="banner banner-error">{error}</div>}
 
+      <SectionRule label={`Draft Workspace (${reports.length})`} />
+
       <div className="split-grid">
         <section className="card form-stack">
-          <h2>Saved Drafts ({reports.length})</h2>
+          <h2>Saved Drafts</h2>
           {loading ? (
             <p>Loading drafts...</p>
           ) : reports.length === 0 ? (
-            <p>No report drafts yet.</p>
+            <p>No report drafts yet. Pick a case above and click Generate Draft.</p>
           ) : (
             reports.map((r) => (
               <button

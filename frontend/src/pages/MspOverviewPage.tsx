@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { apiRequest, MspOverview } from "../api/client";
+import { apiRequest, CaseSummary, MspOverview } from "../api/client";
+import { SectionRule, SeverityBar, StatWidget } from "../components/SecurityWidgets";
 
 export function MspOverviewPage() {
   const [data, setData] = useState<MspOverview | null>(null);
+  const [cases, setCases] = useState<CaseSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [simRunning, setSimRunning] = useState(false);
@@ -13,8 +15,12 @@ export function MspOverviewPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await apiRequest<MspOverview>("/metrics/overview");
+      const [res, caseList] = await Promise.all([
+        apiRequest<MspOverview>("/metrics/overview"),
+        apiRequest<CaseSummary[]>("/cases"),
+      ]);
       setData(res);
+      setCases(caseList);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load overview");
     } finally {
@@ -50,13 +56,21 @@ export function MspOverviewPage() {
     }
   };
 
+  const sevCounts = {
+    critical: cases.filter((c) => c.severity === "critical").length,
+    high: cases.filter((c) => c.severity === "high").length,
+    medium: cases.filter((c) => c.severity === "medium").length,
+    low: cases.filter((c) => c.severity === "low").length,
+  };
+
   return (
     <div className="form-stack">
       <div className="page-header">
         <div>
           <h1>MSP Operations Overview</h1>
           <p className="page-subtitle">
-            Cross-client alert posture, pending human approvals, and NIS2 reporting load.
+            Live posture across all client organizations: active investigations, human approvals, and
+            NIS2 reporting duties.
           </p>
         </div>
         <div className="inline-controls">
@@ -84,34 +98,59 @@ export function MspOverviewPage() {
       ) : (
         <>
           <div className="kpi-grid">
-            <div className="kpi-card">
-              <div className="kpi-label">Protected Clients</div>
-              <div className="kpi-value mono">{data.total_clients}</div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Open / Active Cases</div>
-              <div className="kpi-value mono">{data.open_cases}</div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Critical Cases</div>
-              <div className="kpi-value mono">{data.critical_cases}</div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Pending Approvals</div>
-              <div className="kpi-value mono">{data.pending_approvals}</div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Needs Human Review</div>
-              <div className="kpi-value mono">{data.needs_human_cases}</div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Reportable (NIS2)</div>
-              <div className="kpi-value mono">{data.reportable_cases}</div>
-            </div>
+            <StatWidget
+              label="Protected Clients"
+              value={data.total_clients}
+              help="Isolated tenants under RLS"
+            />
+            <StatWidget
+              label="Open / Active Cases"
+              value={data.open_cases}
+              help="Waiting for triage or containment"
+              tone={data.open_cases > 0 ? "medium" : "ok"}
+            />
+            <StatWidget
+              label="Critical Cases"
+              value={data.critical_cases}
+              help="Highest business impact"
+              tone={data.critical_cases > 0 ? "critical" : "ok"}
+            />
+            <StatWidget
+              label="Pending Approvals"
+              value={data.pending_approvals}
+              help="Simulated actions awaiting human OK"
+              tone={data.pending_approvals > 0 ? "high" : "ok"}
+            />
+            <StatWidget
+              label="Needs Human Review"
+              value={data.needs_human_cases}
+              help="Uncertain or failed AI output"
+              tone={data.needs_human_cases > 0 ? "high" : "ok"}
+            />
+            <StatWidget
+              label="Reportable (NIS2)"
+              value={data.reportable_cases}
+              help="Statutory deadline clocks active"
+            />
           </div>
+
+          <SectionRule label="Severity Distribution" />
+
+          <section className="card">
+            <h2>Case Severity Mix</h2>
+            <p className="section-intro">
+              Proportional breakdown of all correlated cases across your protected clients.
+            </p>
+            <SeverityBar {...sevCounts} />
+          </section>
+
+          <SectionRule label="Protected Companies" />
 
           <section className="card">
             <h2>Client Organizations</h2>
+            <p className="section-intro">
+              Click Queue or Portal on any client row to inspect their incidents directly.
+            </p>
             {data.clients.length === 0 ? (
               <p>No client organizations found.</p>
             ) : (
@@ -125,6 +164,7 @@ export function MspOverviewPage() {
                       <th>Open Cases</th>
                       <th>Critical</th>
                       <th>Pending Approvals</th>
+                      <th>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -145,6 +185,16 @@ export function MspOverviewPage() {
                         <td className="mono">{cl.open_cases}</td>
                         <td className="mono">{cl.critical_cases}</td>
                         <td className="mono">{cl.pending_approvals}</td>
+                        <td>
+                          <div className="inline-controls">
+                            <Link to="/queue" className="btn">
+                              Queue
+                            </Link>
+                            <Link to="/portal" className="btn">
+                              Portal
+                            </Link>
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>

@@ -25,3 +25,5 @@
 ## User Directives
 1. **[2026-12-13] Phased build with explicit approval gates**
    Do instead: Build one phase at a time, run tests, show how to start, state what is unfinished, then stop and wait for user OK.
+2. **[2026-12-13] Curated web design reference library & readable security UI**
+   Do instead: Consult the saved reference list in `DESIGN.md` (`design.recordmee.com`, `recordmee.com`, `3d.site.recordmee.com`, `skill.lounchpad.com`, `recent.design`, `inspora.design`, `fontinlogo.com`) and prioritize plain-English clarity, purposeful `<hr>` dividers, subtle 3D/scroll/rotation widgets, and `prefers-reduced-motion` support.

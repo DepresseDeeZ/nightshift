@@ -3,10 +3,12 @@ import { NavLink } from "react-router-dom";
 import { apiRequest } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
+import { NavIcon, NavIconName, RadarEmblem, ScrollProgressBar } from "./SecurityWidgets";
 
 interface NavItem {
   to: string;
   label: string;
+  icon: NavIconName;
 }
 
 export function Layout({ children }: { children: React.ReactNode }) {
@@ -14,7 +16,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const { theme, toggleTheme } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // MFA enrollment modal state
   const [mfaOpen, setMfaOpen] = useState(false);
   const [mfaSecret, setMfaSecret] = useState<string | null>(null);
   const [mfaUri, setMfaUri] = useState<string | null>(null);
@@ -35,20 +36,20 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   const navItems: NavItem[] = isMsp
     ? [
-        { to: "/", label: "MSP Overview" },
-        { to: "/queue", label: "Incident Queue" },
-        { to: "/approvals", label: "Approvals" },
-        { to: "/policies", label: "Client Policies" },
-        { to: "/reports", label: "Report Editor" },
-        { to: "/portal", label: "Client Portal" },
-        { to: "/audit", label: "Audit Log" },
-        { to: "/accuracy", label: "Accuracy" },
+        { to: "/", label: "MSP Overview", icon: "overview" },
+        { to: "/queue", label: "Incident Queue", icon: "queue" },
+        { to: "/approvals", label: "Approvals", icon: "approvals" },
+        { to: "/policies", label: "Client Policies", icon: "policies" },
+        { to: "/reports", label: "Report Editor", icon: "reports" },
+        { to: "/portal", label: "Client Portal", icon: "portal" },
+        { to: "/audit", label: "Audit Log", icon: "audit" },
+        { to: "/accuracy", label: "Accuracy", icon: "accuracy" },
       ]
     : [
-        { to: "/portal", label: "Client Portal" },
-        { to: "/queue", label: "Company Incidents" },
-        { to: "/reports", label: "Reports" },
-        { to: "/audit", label: "Audit Log" },
+        { to: "/portal", label: "Client Portal", icon: "portal" },
+        { to: "/queue", label: "Company Incidents", icon: "queue" },
+        { to: "/reports", label: "Reports", icon: "reports" },
+        { to: "/audit", label: "Audit Log", icon: "audit" },
       ];
 
   const startMfaSetup = async () => {
@@ -90,10 +91,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="app-shell">
+      <ScrollProgressBar />
+
       <aside className={`sidebar ${menuOpen ? "open" : ""}`} aria-label="Primary navigation">
         <div className="brand">
-          <div className="inline-controls" style={{ justifyContent: "space-between" }}>
-            <span className="brand-title">NightShift SOC</span>
+          <div className="brand-row">
+            <div className="inline-controls" style={{ gap: "0.5rem" }}>
+              <RadarEmblem size={30} />
+              <span className="brand-title">NightShift SOC</span>
+            </div>
             {menuOpen && (
               <button
                 type="button"
@@ -105,7 +111,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               </button>
             )}
           </div>
-          <span className="brand-sub">Defensive Multi-Client Operations</span>
+          <span className="brand-sub">Multi-Client Security Watch Desk</span>
         </div>
 
         <nav className="nav-list">
@@ -117,15 +123,19 @@ export function Layout({ children }: { children: React.ReactNode }) {
               className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
               onClick={() => setMenuOpen(false)}
             >
-              {item.label}
+              <NavIcon name={item.icon} />
+              <span>{item.label}</span>
             </NavLink>
           ))}
         </nav>
 
         <div className="banner" style={{ fontSize: "0.78rem" }}>
-          <strong>V1 Safety Mode</strong>
-          <div style={{ color: "var(--text-muted)", marginTop: "0.2rem" }}>
-            Response actions are simulated. Reports are drafts only.
+          <div className="inline-controls" style={{ gap: "0.45rem" }}>
+            <span className="live-dot" aria-hidden="true" />
+            <strong>V1 Guardrails Active</strong>
+          </div>
+          <div style={{ color: "var(--text-muted)", marginTop: "0.25rem" }}>
+            AI is strictly read-only. Containment actions are simulated and require policy approval.
           </div>
         </div>
       </aside>

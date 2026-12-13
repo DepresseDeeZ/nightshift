@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { apiRequest, ClientItem, MonthlySummary, PortalIncident } from "../api/client";
+import { AccuracyRing, SectionRule, StatWidget } from "../components/SecurityWidgets";
 import { useAuth } from "../context/AuthContext";
 
 export function ClientPortalPage() {
@@ -70,13 +71,18 @@ export function ClientPortalPage() {
     }
   };
 
+  const resolutionRate =
+    summary && summary.total_incidents > 0
+      ? (summary.contained_or_resolved / summary.total_incidents) * 100
+      : 100;
+
   return (
     <div className="form-stack">
       <div className="page-header">
         <div>
           <h1>Client Security Portal</h1>
           <p className="page-subtitle">
-            Plain-language incident updates and monthly executive oversight summary.
+            Plain-language incident status and monthly executive oversight for your company.
           </p>
         </div>
         {isMsp && clients.length > 0 && (
@@ -104,62 +110,81 @@ export function ClientPortalPage() {
       ) : (
         <>
           {summary && (
-            <section className="card form-stack">
-              <div className="inline-controls" style={{ justifyContent: "space-between" }}>
-                <h2 style={{ margin: 0 }}>
-                  Monthly Summary: {summary.client_name} ({summary.period_month})
-                </h2>
-                {summary.signoff ? (
-                  <span className="badge badge-ok">
-                    Signed off by {summary.signoff.signed_off_email}
-                  </span>
-                ) : (
-                  <span className="badge badge-pending">Pending MD Sign-off</span>
-                )}
-              </div>
+            <>
+              <div className="hero-metrics-row">
+                <AccuracyRing
+                  percent={resolutionRate}
+                  label="Handled"
+                  sublabel={`${summary.contained_or_resolved} of ${summary.total_incidents} contained or resolved`}
+                />
 
-              <div className="kpi-grid">
-                <div className="kpi-card">
-                  <div className="kpi-label">Total Incidents</div>
-                  <div className="kpi-value mono">{summary.total_incidents}</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">Critical / High</div>
-                  <div className="kpi-value mono">{summary.critical_or_high}</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">Contained / Resolved</div>
-                  <div className="kpi-value mono">{summary.contained_or_resolved}</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">Reportable Flagged</div>
-                  <div className="kpi-value mono">{summary.reportable_incidents}</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">Actions (Simulated)</div>
-                  <div className="kpi-value mono">{summary.actions_executed_simulated}</div>
-                </div>
-              </div>
+                <section className="card form-stack">
+                  <div className="inline-controls" style={{ justifyContent: "space-between" }}>
+                    <h2 style={{ margin: 0 }}>
+                      Monthly Summary: {summary.client_name} ({summary.period_month})
+                    </h2>
+                    {summary.signoff ? (
+                      <span className="badge badge-ok">
+                        Signed off by {summary.signoff.signed_off_email}
+                      </span>
+                    ) : (
+                      <span className="badge badge-pending">Pending MD Sign-off</span>
+                    )}
+                  </div>
 
-              {canSignOff && (
-                <div className="inline-controls">
-                  <input
-                    className="input"
-                    style={{ maxWidth: "360px" }}
-                    value={signoffNote}
-                    onChange={(e) => setSignoffNote(e.target.value)}
-                    placeholder="Executive oversight note (optional)"
-                  />
-                  <button type="button" className="btn btn-primary" onClick={submitSignoff}>
-                    {summary.signoff ? "Update MD Sign-Off" : "Sign Off Monthly Summary"}
-                  </button>
-                </div>
-              )}
-            </section>
+                  <div className="kpi-grid">
+                    <StatWidget label="Total Incidents" value={summary.total_incidents} />
+                    <StatWidget
+                      label="Critical / High"
+                      value={summary.critical_or_high}
+                      tone={summary.critical_or_high > 0 ? "high" : "ok"}
+                    />
+                    <StatWidget
+                      label="Contained / Resolved"
+                      value={summary.contained_or_resolved}
+                      tone="ok"
+                    />
+                    <StatWidget
+                      label="Reportable Flagged"
+                      value={summary.reportable_incidents}
+                      tone={summary.reportable_incidents > 0 ? "medium" : "default"}
+                    />
+                    <StatWidget
+                      label="Actions (Simulated)"
+                      value={summary.actions_executed_simulated}
+                    />
+                  </div>
+
+                  {canSignOff && (
+                    <>
+                      <SectionRule label="Managing Director Sign-Off" />
+                      <div className="inline-controls">
+                        <input
+                          className="input"
+                          style={{ maxWidth: "360px" }}
+                          value={signoffNote}
+                          onChange={(e) => setSignoffNote(e.target.value)}
+                          placeholder="Executive oversight note (optional)"
+                        />
+                        <button type="button" className="btn btn-primary" onClick={submitSignoff}>
+                          {summary.signoff ? "Update MD Sign-Off" : "Sign Off Monthly Summary"}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </section>
+              </div>
+            </>
           )}
 
+          <SectionRule label={`Company Incidents (${incidents.length})`} />
+
           <section className="card form-stack">
-            <h2>Plain-Language Incidents ({incidents.length})</h2>
+            <h2>Plain-Language Incidents</h2>
+            <p className="section-intro">
+              Only incidents belonging to your organization are visible here. Internal SOC scratch
+              notes stay hidden.
+            </p>
             {incidents.length === 0 ? (
               <p>No security incidents recorded for this organization.</p>
             ) : (

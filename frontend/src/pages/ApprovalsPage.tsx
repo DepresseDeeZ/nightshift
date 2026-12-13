@@ -1,6 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ActionRequestItem, apiRequest } from "../api/client";
+import { SectionRule } from "../components/SecurityWidgets";
+
+const STATUS_TABS = [
+  { value: "pending_approval", label: "Pending Approval" },
+  { value: "executed_simulated", label: "Executed (Simulated)" },
+  { value: "blocked_by_policy", label: "Blocked by Policy" },
+  { value: "rejected", label: "Rejected" },
+  { value: "", label: "All Actions" },
+];
 
 export function ApprovalsPage() {
   const [items, setItems] = useState<ActionRequestItem[]>([]);
@@ -46,23 +55,26 @@ export function ApprovalsPage() {
         <div>
           <h1>Action Approvals Queue</h1>
           <p className="page-subtitle">
-            All V1 response actions are simulated and governed by per-client policies.
+            AI never executes changes directly. All V1 response actions are simulated and require
+            human approval by default.
           </p>
         </div>
-        <select
-          aria-label="Filter approval status"
-          className="select"
-          style={{ width: "220px" }}
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-        >
-          <option value="pending_approval">Pending Approval</option>
-          <option value="executed_simulated">Executed (Simulated)</option>
-          <option value="blocked_by_policy">Blocked by Policy</option>
-          <option value="rejected">Rejected</option>
-          <option value="">All Actions</option>
-        </select>
       </div>
+
+      <div className="pill-tabs" role="tablist" aria-label="Filter action status">
+        {STATUS_TABS.map((tab) => (
+          <button
+            key={tab.value || "all"}
+            type="button"
+            className={`pill-tab ${statusFilter === tab.value ? "active" : ""}`}
+            onClick={() => setStatusFilter(tab.value)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <SectionRule label={`Actions (${items.length})`} />
 
       {error && <div className="banner banner-error">{error}</div>}
 

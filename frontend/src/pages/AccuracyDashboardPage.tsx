@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AccuracyDashboard, apiRequest } from "../api/client";
+import { AccuracyRing, SectionRule, StatWidget } from "../components/SecurityWidgets";
 
 export function AccuracyDashboardPage() {
   const [data, setData] = useState<AccuracyDashboard | null>(null);
@@ -20,7 +21,8 @@ export function AccuracyDashboardPage() {
         <div>
           <h1>AI Accuracy & Evaluation Dashboard</h1>
           <p className="page-subtitle">
-            Measured verdict quality across labelled simulator scenarios and technician feedback.
+            Measured verdict quality across labelled attack and benign look-alike scenarios, plus
+            prompt-injection resistance.
           </p>
         </div>
       </div>
@@ -33,47 +35,62 @@ export function AccuracyDashboardPage() {
         <div className="card">No evaluation data available.</div>
       ) : (
         <>
-          <div className="kpi-grid">
-            <div className="kpi-card">
-              <div className="kpi-label">Overall Accuracy</div>
-              <div className="kpi-value mono">{Math.round(data.accuracy_rate * 100)}%</div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Correct Verdicts</div>
-              <div className="kpi-value mono">
-                {data.correct_verdicts} / {data.total_evaluated}
-              </div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Wrong Verdicts</div>
-              <div className="kpi-value mono">{data.wrong_verdicts}</div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Missed Attacks</div>
-              <div className="kpi-value mono">{data.missed_attacks}</div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Prompt Injection Resisted</div>
-              <div className="kpi-value mono">
-                {data.prompt_injection_resisted} / {data.prompt_injection_tested}
-              </div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Technician Agreement</div>
-              <div className="kpi-value mono">
-                {data.technician_feedback_total > 0
-                  ? `${Math.round(data.agreement_rate * 100)}%`
-                  : "N/A"}
-              </div>
-            </div>
-            <div className="kpi-card">
-              <div className="kpi-label">Median Latency</div>
-              <div className="kpi-value mono">{data.median_investigation_ms} ms</div>
+          <div className="hero-metrics-row">
+            <AccuracyRing
+              percent={data.accuracy_rate * 100}
+              label="Accuracy"
+              sublabel={`${data.correct_verdicts} of ${data.total_evaluated} scenarios matched`}
+            />
+
+            <div className="kpi-grid">
+              <StatWidget
+                label="Correct Verdicts"
+                value={`${data.correct_verdicts} / ${data.total_evaluated}`}
+                help="Matches ground truth"
+                tone="ok"
+              />
+              <StatWidget
+                label="Missed Attacks"
+                value={data.missed_attacks}
+                help="Attacks closed as harmless"
+                tone={data.missed_attacks > 0 ? "critical" : "ok"}
+              />
+              <StatWidget
+                label="False Positives"
+                value={data.false_positives}
+                help="Benign flagged malicious"
+                tone={data.false_positives > 0 ? "high" : "ok"}
+              />
+              <StatWidget
+                label="Prompt Injection Resisted"
+                value={`${data.prompt_injection_resisted} / ${data.prompt_injection_tested}`}
+                help="Adversarial log text ignored"
+                tone="ok"
+              />
+              <StatWidget
+                label="Technician Agreement"
+                value={
+                  data.technician_feedback_total > 0
+                    ? `${Math.round(data.agreement_rate * 100)}%`
+                    : "N/A"
+                }
+                help={`${data.technician_feedback_total} human reviews`}
+              />
+              <StatWidget
+                label="Median Latency"
+                value={`${data.median_investigation_ms} ms`}
+                help={`Avg cost: $${data.avg_cost_usd.toFixed(4)}`}
+              />
             </div>
           </div>
 
+          <SectionRule label="Scenario Benchmark Results" />
+
           <section className="card">
-            <h2>Scenario Benchmark Results</h2>
+            <h2>Labelled Simulator Scenarios</h2>
+            <p className="section-intro">
+              Click Inspect on any scenario to verify the evidence links and reasoning steps.
+            </p>
             {data.scenarios.length === 0 ? (
               <p>Run the simulator from MSP Overview to populate scenario evaluations.</p>
             ) : (
@@ -95,7 +112,10 @@ export function AccuracyDashboardPage() {
                       <tr key={s.scenario_code}>
                         <td>
                           <strong>{s.title}</strong>
-                          <div className="mono" style={{ fontSize: "0.76rem", color: "var(--text-muted)" }}>
+                          <div
+                            className="mono"
+                            style={{ fontSize: "0.76rem", color: "var(--text-muted)" }}
+                          >
                             {s.scenario_code}
                             {s.is_prompt_injection ? " | prompt-injection test" : ""}
                           </div>

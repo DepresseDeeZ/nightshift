@@ -36,3 +36,19 @@
 - Every interactive control has a visible `:focus-visible` indicator and `cursor: pointer` (or `not-allowed` when disabled).
 - Zero dead buttons, zero em dashes (`—`) in UI copy, and real loading/empty/error states on every view.
 - Responsive desktop sidebar and mobile drawer (`<= 900px`) with 44px minimum touch targets.
+
+## Security UI Motion & Widget Grammar
+- **RadarEmblem:** Rotating Watch-Desk radar sweep with live status pulse (`prefers-reduced-motion` disables rotation).
+- **StatWidget:** Pointer-tracked subtle 3D tilt KPI card with tone indicator line and plain-English helper subtitle.
+- **AccuracyRing:** Animated circular SVG gauge for accuracy and containment coverage.
+- **LiveCountdownWidget:** 1-second ticking statutory deadline cards (24h, 72h, 1-month NIS2 & 72h GDPR).
+- **Architectural Dividers (`ns-hr`):** Clean horizontal rules separating logical sections.
+- **ScrollProgressBar:** 2px viewport scroll indicator at top edge.
+
+## Web Design Inspiration & Reference Library
+Saved for all future web design work:
+- `https://design.recordmee.com` — Premium 3D website prompts
+- `https://recordmee.com` & `https://3d.site.recordmee.com` — Award-winning websites
+- `https://skill.lounchpad.com` — 300+ design & build skills
+- `https://recent.design` & `https://inspora.design` — Web design inspiration galleries
+- `https://fontinlogo.com` — Fonts behind famous brands

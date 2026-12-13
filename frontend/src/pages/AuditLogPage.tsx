@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiRequest, AuditLogItem } from "../api/client";
+import { SectionRule } from "../components/SecurityWidgets";
 
 export function AuditLogPage() {
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
@@ -31,15 +32,16 @@ export function AuditLogPage() {
         <div>
           <h1>Append-Only Audit Log</h1>
           <p className="page-subtitle">
-            Immutable security trail of authentication, investigations, policies, actions, and exports.
+            Tamper-evident database trail of logins, MFA checks, investigations, approvals, and
+            exports. Updates and deletes are blocked at the PostgreSQL trigger level.
           </p>
         </div>
         <div className="inline-controls">
           <input
             aria-label="Filter by action name"
             className="input"
-            style={{ width: "240px" }}
-            placeholder="Filter exact action (e.g. auth.login.success)"
+            style={{ width: "260px" }}
+            placeholder="Exact action (e.g. auth.login.success)"
             value={actionFilter}
             onChange={(e) => setActionFilter(e.target.value)}
           />
@@ -48,6 +50,8 @@ export function AuditLogPage() {
           </button>
         </div>
       </div>
+
+      <SectionRule label={`Events (${logs.length})`} />
 
       {error && <div className="banner banner-error">{error}</div>}
 
@@ -77,7 +81,10 @@ export function AuditLogPage() {
                     </td>
                     <td>
                       <div>{item.actor_email || "system"}</div>
-                      <div className="mono" style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
+                      <div
+                        className="mono"
+                        style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}
+                      >
                         {item.actor_role || "-"}
                       </div>
                     </td>

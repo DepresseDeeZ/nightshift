@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiRequest, ClientItem, ClientPolicy } from "../api/client";
+import { SectionRule } from "../components/SecurityWidgets";
 import { useAuth } from "../context/AuthContext";
 
 export function ClientPoliciesPage() {
@@ -62,7 +63,8 @@ export function ClientPoliciesPage() {
         <div>
           <h1>Client Response Policies</h1>
           <p className="page-subtitle">
-            Autonomy dial per client and per containment action (default: needs_approval).
+            Set autonomy per client and per containment action. Protected VIP accounts automatically
+            downgrade from automatic to human approval.
           </p>
         </div>
         <select
@@ -87,6 +89,8 @@ export function ClientPoliciesPage() {
       )}
       {savedNotice && <div className="banner">{savedNotice}</div>}
       {error && <div className="banner banner-error">{error}</div>}
+
+      <SectionRule label="Action Autonomy Matrix" />
 
       <section className="card">
         {loading ? (
